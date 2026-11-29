@@ -798,6 +798,19 @@ section {
 /*--------------------------------------------------------------
 # Services
 --------------------------------------------------------------*/
+/* cards sit in a grid with real gaps; the Bootstrap columns made them touch */
+.services .row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+  margin: 0;
+}
+
+.services .row > .icon-box {
+  width: auto;
+  margin: 0;
+}
+
 .services .icon-box {
   margin-bottom: 20px;
   padding: 28px;

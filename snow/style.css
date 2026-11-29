@@ -79,6 +79,26 @@ body::after {
   color: #fff;
 }
 .brand img { border-radius: 7px; }
+.tools { display: flex; align-items: center; gap: 6px; }
+.sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sound:hover, .sound:focus-visible { background: #fff; color: var(--ink); }
+.sound[aria-pressed="false"] .wave { opacity: 0.3; }
+.sound[hidden], .no-webgl .sound { display: none; }
 .links { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .links a {
   font-size: 0.85rem;
@@ -127,7 +147,33 @@ body::after {
 .score { color: var(--gold); }
 .score.pop { animation: pop 0.35s ease-out; }
 @keyframes pop { 40% { transform: scale(1.35); } }
-.no-webgl .score, .no-webgl .steer { display: none; }
+.no-webgl .score, .no-webgl .steer, .no-webgl .trick { display: none; }
+/* Trick name, pops up over the rider on a clean landing */
+.trick {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  z-index: 3;
+  margin: 0;
+  font: 800 clamp(1.4rem, 4vw, 2.4rem)/1 var(--display);
+  color: #fff;
+  letter-spacing: 0.02em;
+  text-shadow: 0 4px 18px rgba(13, 27, 42, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.trick.show { animation: trick 1.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes trick {
+  0% { opacity: 0; transform: translate(-50%, 12px) scale(0.8); }
+  15% { opacity: 1; transform: translate(-50%, 0) scale(1.08); }
+  70% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trick.show { animation-name: trick-fade; }
+}
+@keyframes trick-fade { 15%, 70% { opacity: 1; } }
 .rail { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; pointer-events: auto; }
 .rail a {
   display: flex;
@@ -223,6 +269,7 @@ h1 { font-size: clamp(2.2rem, 5.2vw, 3.6rem); }
 h1 em { font-style: normal; color: var(--accent-strong); }
 h2 { font-size: clamp(1.6rem, 3.4vw, 2.35rem); }
 p { margin: 0 0 14px; color: var(--ink-soft); text-wrap: pretty; }
+.key.wide { width: auto; padding: 0 7px; font-size: 0.7rem; }
 .hint { display: flex; align-items: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
 .key {
   display: inline-grid;
@@ -335,6 +382,12 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
   box-shadow: none;
 }
 .grid span { font-size: 0.8rem; color: var(--ink-soft); }
+
+@media (max-width: 420px) {
+  /* Icon only on narrow phones; the label stays for screen readers */
+  .sound { padding: 7px 10px; }
+  .sound span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 
 @media (max-width: 720px) {
   .links a:not(:last-child) { display: none; }
