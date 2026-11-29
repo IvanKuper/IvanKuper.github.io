@@ -147,6 +147,40 @@ async function buildScene(THREE, renderer) {
   sky.renderOrder = -1;
   scene.add(sky);
 
+  // Clouds: soft puffs drawn once on a canvas, lit warm on top and cool underneath, drifting slowly near the horizon
+  const cloudCv = document.createElement("canvas");
+  cloudCv.width = 512;
+  cloudCv.height = 256;
+  const cg = cloudCv.getContext("2d");
+  for (let i = 0; i < 26; i++) {
+    const x = 70 + rand() * 372;
+    const y = 150 - Math.sin(((x - 70) / 372) * Math.PI) * (40 + rand() * 50) + rand() * 20;
+    const r = 34 + rand() * 46;
+    const g = cg.createRadialGradient(x, y - r * 0.3, 0, x, y, r);
+    g.addColorStop(0, "rgba(255,250,244,0.95)");
+    g.addColorStop(0.55, "rgba(236,232,240,0.7)");
+    g.addColorStop(1, "rgba(214,222,240,0)");
+    cg.fillStyle = g;
+    cg.beginPath();
+    cg.arc(x, y, r, 0, Math.PI * 2);
+    cg.fill();
+  }
+  const cloudTex = new THREE.CanvasTexture(cloudCv);
+  cloudTex.colorSpace = THREE.SRGBColorSpace;
+  const clouds = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const cloud = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, toneMapped: false, opacity: 0.55 + rand() * 0.35 })
+    );
+    const a = -Math.PI / 2 + (rand() - 0.5) * 2.6; // mostly ahead, down the valley
+    const el = 0.03 + rand() * 0.12;
+    cloud.position.set(Math.cos(a) * 2300, Math.sin(el) * 2300, Math.sin(a) * 2300);
+    const w = 700 + rand() * 700;
+    cloud.scale.set(w, w * (0.34 + rand() * 0.12), 1);
+    clouds.add(cloud);
+  }
+  scene.add(clouds);
+
   // Terrain: warm light on slopes facing the sun, cool blue in the shade
   const terrainGeo = new THREE.PlaneGeometry(340, RUN + 420, isSmall ? 90 : 150, isSmall ? 520 : 840);
   terrainGeo.rotateX(-Math.PI / 2);
@@ -175,7 +209,10 @@ async function buildScene(THREE, renderer) {
       HASH +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
-        `float glintCell = hash13(floor(vWPos * 14.0));
+        `// Wind-packed snow: long soft ripples across the slope and finer grain, so open snow is never flat white
+        float ripple = vnoise(vWPos * vec3(0.16, 0.5, 0.75)) * 0.65 + vnoise(vWPos * vec3(1.1, 2.0, 2.6)) * 0.35;
+        outgoingLight *= 0.955 + 0.075 * ripple;
+        float glintCell = hash13(floor(vWPos * 14.0));
         vec3 toCam = cameraPosition - vWPos;
         float twinkle = fract(glintCell * 57.3 + dot(normalize(toCam), vec3(9.1, 4.7, 6.3)));
         float glint = step(0.965, glintCell) * smoothstep(0.82, 1.0, twinkle) * (1.0 - smoothstep(6.0, 46.0, length(toCam)));
@@ -250,29 +287,53 @@ async function buildScene(THREE, renderer) {
     const x = pathX(d) + LIFT_OFF;
     towers.push(new THREE.Vector3(x, height(x, d), -d));
   }
+  // Snowman beside the run, just past the start gate
+  const smD = START + 28;
+  const smX = pathX(smD) + 17;
   const clear = (x, d, r) =>
+    Math.hypot(x - smX, d - smD) > 6 * r &&
     Math.hypot(x - lodgeX, d - lodgeD) > 30 * r &&
     chalets.every((b) => Math.hypot(x - b.x, d - b.d) > 13 * b.s * r) &&
     !(d > 130 && d < 1320 && Math.abs(x - pathX(d) - LIFT_OFF) < 8 * r);
 
   await pause();
 
-  // Pines: two tiers of branches and a snow cap, each tree a slightly different green, with snow caught in the branches
+  // Pines: two tiers of branches and a snow cap, each tree a slightly different green.
+  // Each tier is hollowed like real fir branches, and snow lies on it above a ragged green fringe (tiers overlap, so the fringe is what shows).
   const TREES = isSmall ? 600 : 1100;
-  const lowGeo = new THREE.ConeGeometry(2.4, 5, 7).translate(0, 3, 0);
-  const highGeo = new THREE.ConeGeometry(1.7, 4, 7).translate(0, 5.6, 0);
+  const tier = (r, h, y) => {
+    const geo = new THREE.ConeGeometry(r, h, 8, 3).translate(0, y, 0);
+    const p = geo.attributes.position;
+    const snowy = new Float32Array(p.count);
+    for (let k = 0; k < p.count; k++) {
+      const v = THREE.MathUtils.clamp((p.getY(k) - y + h / 2) / h, 0, 1); // 0 at the base, 1 at the tip
+      const hollow = v < 1 ? Math.pow(1 - v, 1.45) / (1 - v) : 1;
+      p.setX(k, p.getX(k) * hollow);
+      p.setZ(k, p.getZ(k) * hollow);
+      snowy[k] = v;
+    }
+    geo.setAttribute("snowy", new THREE.BufferAttribute(snowy, 1));
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const lowGeo = tier(2.5, 5, 3);
+  const highGeo = tier(1.8, 4, 5.6);
   const capGeo = new THREE.ConeGeometry(1.05, 2.2, 7).translate(0, 6.9, 0);
   const trunkGeo = new THREE.CylinderGeometry(0.3, 0.4, 1.4, 5).translate(0, 0.5, 0);
   const pine = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 });
   pine.onBeforeCompile = (s) => {
-    s.vertexShader = "varying vec3 vWPos;\n" + s.vertexShader.replace("#include <begin_vertex>", WORLD_POS);
+    s.vertexShader =
+      "varying vec3 vWPos;\nattribute float snowy;\nvarying float vSnowy;\n" +
+      s.vertexShader.replace("#include <begin_vertex>", WORLD_POS + "\nvSnowy = snowy;");
     s.fragmentShader =
       HASH +
+      "varying float vSnowy;\n" +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        float frost = smoothstep(0.56, 0.66, vnoise(vWPos * vec3(1.2, 1.9, 1.2)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 1.0), frost * 0.85);`
+        float edge = vSnowy + (vnoise(vWPos * vec3(1.7, 3.2, 1.7)) - 0.5) * 0.3;
+        float frost = max(smoothstep(0.2, 0.26, edge), smoothstep(0.68, 0.74, vnoise(vWPos * vec3(2.6, 4.0, 2.6))) * 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), frost * 0.92);`
       );
   };
   const low = new THREE.InstancedMesh(lowGeo, pine, TREES);
@@ -354,10 +415,11 @@ async function buildScene(THREE, renderer) {
     right.position.x = 7;
     const banner = new THREE.Mesh(
       new THREE.PlaneGeometry(13, 3.2),
-      new THREE.MeshBasicMaterial({ map: label(i === 0 ? "Start" : s.dataset.label), side: THREE.DoubleSide, toneMapped: false })
+      new THREE.MeshBasicMaterial({ map: label(i === 0 ? "Start" : s.dataset.label), side: THREE.DoubleSide, toneMapped: false, transparent: true })
     );
     banner.position.y = 5.6;
     gate.add(left, right, banner);
+    gate.userData.banner = banner;
     casts(gate);
     scene.add(gate);
     return gate;
@@ -393,6 +455,30 @@ async function buildScene(THREE, renderer) {
     casts(k);
     scene.add(k);
     return { d: -1, mesh: k };
+  });
+
+  // Rails: a metal bar on posts, a quarter of the way between checkpoints. The rider hops on and slides it.
+  const RL = 11; // length
+  const RH = 0.95; // height of the bar above the snow
+  const railGeo = new THREE.CylinderGeometry(0.1, 0.1, RL * Math.hypot(1, SLOPE), 10)
+    .rotateX(Math.PI / 2 - Math.atan(SLOPE))
+    .translate(0, -(RL / 2) * SLOPE + RH - 0.1, -RL / 2);
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, metalness: 0.45, roughness: 0.25 });
+  const postGeo = new THREE.CylinderGeometry(0.07, 0.09, RH + 0.5, 6);
+  const railEndGeo = new THREE.BoxGeometry(0.5, 0.06, 0.5);
+  const rails = stops.slice(1).map((_, i) => {
+    const r = new THREE.Group();
+    r.add(new THREE.Mesh(railGeo, railMat));
+    for (const u of [0.6, RL / 2, RL - 0.6]) {
+      const post = new THREE.Mesh(postGeo, i % 2 ? lipMat : poleMat);
+      post.position.set(0, -u * SLOPE + (RH - 0.5) / 2 - 0.2, -u);
+      const foot = new THREE.Mesh(railEndGeo, poleMat);
+      foot.position.set(0, -u * SLOPE - 0.05, -u);
+      r.add(post, foot);
+    }
+    casts(r);
+    scene.add(r);
+    return { d: -1, ridden: 0, mesh: r, name: i % 2 ? "Boardslide" : "50-50", turn: i % 2 ? Math.PI / 2 : 0 };
   });
 
   // Orange marker poles along both edges of the run
@@ -527,6 +613,43 @@ async function buildScene(THREE, renderer) {
     smokeFrom.push(h.localToWorld(new THREE.Vector3(2.6, 10.2, -1.2)));
   });
 
+  const mat = (color) => new THREE.MeshStandardMaterial({ color, flatShading: true });
+  const dark = mat(0x0d1b2a);
+
+  // A snowman waving riders off at the start
+  const snowman = new THREE.Group();
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xfbfdff, flatShading: true, roughness: 0.9 });
+  for (const [r, y] of [[1.5, 1.1], [1.1, 3.1], [0.75, 4.6]]) {
+    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), snowMat);
+    ball.position.y = y;
+    snowman.add(ball);
+  }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.7, 6).rotateZ(-Math.PI / 2), mat(0xff7a1a));
+  nose.position.set(1.0, 4.6, 0);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.17, 6, 16).rotateX(Math.PI / 2), mat(ACCENT));
+  scarf.position.y = 3.95;
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 14), dark);
+  hatBrim.position.y = 5.25;
+  const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.85, 14), dark);
+  hatTop.position.y = 5.7;
+  snowman.add(nose, scarf, hatBrim, hatTop);
+  const stickGeo = new THREE.CylinderGeometry(0.05, 0.07, 1.8, 5);
+  for (const sd of [-1, 1]) {
+    const arm = new THREE.Mesh(stickGeo, mat(0x5b3d2e));
+    arm.position.set(0, 3.4, sd * 1.6);
+    arm.rotation.x = 0.9; // same tilt on both sides: one arm ends up raised to wave, the other hangs down
+    snowman.add(arm);
+  }
+  for (const [y, z] of [[4.85, -0.28], [4.85, 0.28], [3.4, 0], [2.95, 0]]) {
+    const coal = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 4), dark);
+    coal.position.set(Math.sqrt(Math.max(0, (y > 4 ? 0.75 : 1.1) ** 2 - (y - (y > 4 ? 4.6 : 3.1)) ** 2 - z * z)) - 0.02, y, z);
+    snowman.add(coal);
+  }
+  snowman.position.set(smX, height(smX, smD) - 0.3, -smD);
+  snowman.rotation.y = -2.1; // facing up the hill and toward the run
+  casts(snowman);
+  scene.add(snowman);
+
   // Chairlift: towers, two cables and chairs gliding up one side and down the other
   const liftMat = new THREE.MeshStandardMaterial({ color: 0x4a5568, flatShading: true, metalness: 0.3, roughness: 0.6 });
   const TOWER_H = 11;
@@ -580,6 +703,28 @@ async function buildScene(THREE, renderer) {
     scene.add(mesh);
     return mesh;
   });
+  // Skiers riding up: about two chairs in three carry someone, each in their own jacket and hat
+  const seated = [
+    [new THREE.CapsuleGeometry(0.32, 0.55, 3, 8).translate(-0.12, -1.95, 0.45), null],
+    [new THREE.SphereGeometry(0.26, 10, 8).translate(-0.12, -1.25, 0.45), new THREE.MeshStandardMaterial({ color: 0xf1c8a6, flatShading: true })],
+    [new THREE.SphereGeometry(0.29, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(-0.12, -1.18, 0.45), null],
+    [new THREE.BoxGeometry(0.9, 0.24, 0.5).translate(0.32, -2.42, 0.45), new THREE.MeshStandardMaterial({ color: 0x1d2b3a, flatShading: true })],
+    [new THREE.BoxGeometry(0.26, 0.95, 0.5).translate(0.72, -2.95, 0.45), new THREE.MeshStandardMaterial({ color: 0x1d2b3a, flatShading: true })],
+  ].map(([geo, material]) => {
+    const mesh = new THREE.InstancedMesh(geo, material || new THREE.MeshStandardMaterial({ flatShading: true }), CHAIRS);
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  const coats = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d, 0x9b5de5, 0xffd166, 0x06d6a0, 0xef476f];
+  const riding = [];
+  for (let i = 0; i < CHAIRS; i++) {
+    riding.push(rand() < 0.66);
+    seated[0].setColorAt(i, c.setHex(coats[i % coats.length]));
+    seated[2].setColorAt(i, c.setHex(coats[(i * 3 + 2) % coats.length]));
+  }
+  const nobody = new THREE.Matrix4().makeScale(0, 0, 0);
   const chairAt = (s) => {
     // s in [0, 2): up the left cable, then back down the right one
     const sideIdx = s < 1 ? 0 : 1;
@@ -598,53 +743,67 @@ async function buildScene(THREE, renderer) {
     for (let i = 0; i < CHAIRS; i++) {
       chairAt((((i / CHAIRS) * 2 + time * (2.5 / liftLen)) % 2 + 2) % 2);
       for (const mesh of chairParts) mesh.setMatrixAt(i, m.matrix);
+      for (const mesh of seated) mesh.setMatrixAt(i, riding[i] ? m.matrix : nobody);
     }
-    for (const mesh of chairParts) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [...chairParts, ...seated]) mesh.instanceMatrix.needsUpdate = true;
   };
   moveChairs(0);
 
   // Rider: feet on the board; the middle group spins and flips for tricks
-  const rider = new THREE.Group();
-  const spinner = new THREE.Group();
-  const body = new THREE.Group();
-  spinner.position.y = 1.3;
-  body.position.y = -1.3;
-  spinner.add(body);
-  rider.add(spinner);
-  const mat = (color) => new THREE.MeshStandardMaterial({ color, flatShading: true });
-  const add = (geo, material, x, y, z, parent = body) => {
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.position.set(x, y, z);
-    parent.add(mesh);
-    return mesh;
-  };
-  const dark = mat(0x0d1b2a);
-  add(new THREE.CapsuleGeometry(0.36, 2.2, 2, 8).rotateX(Math.PI / 2).scale(1, 0.3, 1), mat(ACCENT), 0, 0.08, 0);
-  add(new THREE.BoxGeometry(0.16, 0.02, 2.1), mat(0xffffff), 0, 0.19, 0); // stripe on the board
-  for (const z of [-0.45, 0.45]) {
-    add(new THREE.BoxGeometry(0.6, 0.16, 0.32), dark, 0, 0.27, z); // binding
-    add(new THREE.BoxGeometry(0.08, 0.44, 0.32), dark, -0.3, 0.45, z); // highback, heel side
-  }
+  const skin = mat(0xf1c8a6);
   const pants = mat(0x1d2b3a);
-  add(new THREE.CylinderGeometry(0.17, 0.17, 1.1, 8), pants, 0, 0.7, -0.45).rotation.x = -0.25;
-  add(new THREE.CylinderGeometry(0.17, 0.17, 1.1, 8), pants, 0, 0.7, 0.45).rotation.x = 0.25;
-  const jacket = mat(0x2a9d8f);
-  add(new THREE.CapsuleGeometry(0.4, 0.7, 4, 8), jacket, 0, 1.65, 0);
-  add(new THREE.CylinderGeometry(0.415, 0.415, 0.12, 14), mat(0xffd166), 0, 1.55, 0); // jacket stripe
-  add(new THREE.BoxGeometry(0.28, 0.72, 0.56), mat(0x264653), -0.5, 1.72, 0); // backpack
-  add(new THREE.CylinderGeometry(0.2, 0.25, 0.22, 10), mat(ACCENT), 0, 2.16, 0); // neck gaiter
-  const armL = add(new THREE.CapsuleGeometry(0.13, 0.8, 4, 6), jacket, 0, 1.85, -0.75);
-  const armR = add(new THREE.CapsuleGeometry(0.13, 0.8, 4, 6), jacket, 0, 1.85, 0.75);
-  armL.rotation.x = -1.2;
-  armR.rotation.x = 1.2;
+  const white = mat(0xffffff);
+  const lens = new THREE.MeshStandardMaterial({ color: 0xffb02e, metalness: 0.6, roughness: 0.2 });
+  const boardGeo = new THREE.CapsuleGeometry(0.36, 2.2, 2, 8).rotateX(Math.PI / 2).scale(1, 0.3, 1);
+  const legGeo = new THREE.CylinderGeometry(0.17, 0.17, 1.1, 8);
+  const limbGeo = new THREE.CapsuleGeometry(0.13, 0.8, 4, 6);
   const glove = new THREE.SphereGeometry(0.14, 8, 6);
-  add(glove, dark, 0, 0.58, 0, armL);
-  add(glove, dark, 0, 0.58, 0, armR);
-  add(new THREE.SphereGeometry(0.3, 12, 10), mat(0xf1c8a6), 0, 2.45, 0);
-  add(new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffd166), 0, 2.5, 0);
-  add(new THREE.SphereGeometry(0.11, 8, 6), mat(0xffffff), 0, 2.86, 0);
-  add(new THREE.BoxGeometry(0.14, 0.16, 0.5), new THREE.MeshStandardMaterial({ color: 0xffb02e, metalness: 0.6, roughness: 0.2 }), 0.27, 2.47, 0);
-  casts(rider);
+  // A snowboarder standing sideways on the board (facing +x). "upper" is everything above the knees, so the rider can crouch.
+  const makeRider = ({ board, jacket, stripe, hat, pack }) => {
+    const rider = new THREE.Group();
+    const spinner = new THREE.Group();
+    const body = new THREE.Group();
+    const upper = new THREE.Group();
+    spinner.position.y = 1.3;
+    body.position.y = -1.3;
+    body.add(upper);
+    spinner.add(body);
+    rider.add(spinner);
+    const add = (geo, material, x, y, z, parent = upper) => {
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(x, y, z);
+      parent.add(mesh);
+      return mesh;
+    };
+    const deck = mat(board);
+    add(boardGeo, deck, 0, 0.08, 0, body);
+    add(new THREE.BoxGeometry(0.16, 0.02, 2.1), white, 0, 0.19, 0, body); // stripe on the board
+    for (const z of [-0.45, 0.45]) {
+      add(new THREE.BoxGeometry(0.6, 0.16, 0.32), dark, 0, 0.27, z, body); // binding
+      add(new THREE.BoxGeometry(0.08, 0.44, 0.32), dark, -0.3, 0.45, z, body); // highback, heel side
+    }
+    add(legGeo, pants, 0, 0.7, -0.45, body).rotation.x = -0.25;
+    add(legGeo, pants, 0, 0.7, 0.45, body).rotation.x = 0.25;
+    const coat = mat(jacket);
+    add(new THREE.CapsuleGeometry(0.4, 0.7, 4, 8), coat, 0, 1.65, 0);
+    add(new THREE.CylinderGeometry(0.415, 0.415, 0.12, 14), mat(stripe), 0, 1.55, 0); // jacket stripe
+    add(new THREE.BoxGeometry(0.28, 0.72, 0.56), mat(pack), -0.5, 1.72, 0); // backpack
+    add(new THREE.CylinderGeometry(0.2, 0.25, 0.22, 10), deck, 0, 2.16, 0); // neck gaiter
+    const armL = add(limbGeo, coat, 0, 1.85, -0.75);
+    const armR = add(limbGeo, coat, 0, 1.85, 0.75);
+    armL.rotation.x = -1.2;
+    armR.rotation.x = 1.2;
+    add(glove, dark, 0, 0.58, 0, armL);
+    add(glove, dark, 0, 0.58, 0, armR);
+    add(new THREE.SphereGeometry(0.3, 12, 10), skin, 0, 2.45, 0);
+    add(new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(hat), 0, 2.5, 0);
+    add(new THREE.SphereGeometry(0.11, 8, 6), white, 0, 2.86, 0);
+    add(new THREE.BoxGeometry(0.14, 0.16, 0.5), lens, 0.27, 2.47, 0); // goggles
+    add(new THREE.TorusGeometry(0.315, 0.045, 6, 18).rotateX(Math.PI / 2), dark, 0, 2.47, 0); // goggle strap
+    casts(rider);
+    return { rider, spinner, body, upper, armL, armR };
+  };
+  const { rider, spinner, body, upper, armL, armR } = makeRider({ board: ACCENT, jacket: 0x2a9d8f, stripe: 0xffd166, hat: 0xffd166, pack: 0x264653 });
   // Soft round shadow, used when real shadows are off
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(1.4, 20).rotateX(-Math.PI / 2),
@@ -653,6 +812,31 @@ async function buildScene(THREE, renderer) {
   shadow.visible = !sun.castShadow;
   rider.scale.setScalar(1.35);
   scene.add(rider, shadow);
+
+  // Other riders carving S-turns down both edges of the run, outside the gates, so the mountain feels alive
+  const others = (isSmall || reduceMotion ? [] : [
+    { board: 0x3a86ff, jacket: 0xe63946, stripe: 0xffffff, hat: 0x1d3557, pack: 0x1d3557 },
+    { board: 0xffd166, jacket: 0x6a4c93, stripe: 0xffd166, hat: 0xef476f, pack: 0x2b2d42 },
+    { board: 0x06d6a0, jacket: 0xf4a261, stripe: 0x264653, hat: 0x264653, pack: 0x264653 },
+    { board: 0xef476f, jacket: 0x1d3557, stripe: 0x48cae4, hat: 0xe63946, pack: 0x3d405b },
+  ]).map((look, i) => {
+    const r = makeRider(look);
+    r.rider.scale.setScalar(1.3);
+    scene.add(r.rider);
+    return { ...r, lane: i % 2 ? 9.6 : -9.6, d0: (i / 4) * (END - START), speed: 13 + i * 1.6, phase: i * 1.9 };
+  });
+  const moveOthers = (time) => {
+    for (const o of others) {
+      const d = START + ((o.d0 + time * o.speed) % (END - START));
+      const turn = time * 1.3 + o.phase;
+      point(d, o.rider.position, o.lane + Math.sin(turn) * 1.3);
+      point(d + 3, ahead, o.lane + Math.sin(turn + 0.25) * 1.3);
+      o.rider.lookAt(ahead.x, o.rider.position.y, ahead.z);
+      o.rider.rotateZ(Math.sin(turn) * 0.32); // lean into each turn, toward its centre
+      o.rider.rotateX(Math.atan(SLOPE) * 0.9);
+      o.armL.rotation.z = o.armR.rotation.z = Math.cos(turn) * 0.35;
+    }
+  };
 
   // Carved track left in the snow behind the board
   const TRAIL = 160;
@@ -719,6 +903,16 @@ async function buildScene(THREE, renderer) {
     new THREE.PointsMaterial({ map: dotTex, size: 0.5, transparent: true, depthWrite: false })
   );
   scene.add(flakes);
+  // Warm halo around every star still on the slope
+  const glowPos = new Float32Array(STARS * 3);
+  const glowGeo = new THREE.BufferGeometry();
+  glowGeo.setAttribute("position", new THREE.BufferAttribute(glowPos, 3));
+  const glows = new THREE.Points(
+    glowGeo,
+    new THREE.PointsMaterial({ map: dotTex, color: 0xffb02e, size: 5, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  glows.frustumCulled = false;
+  scene.add(glows);
 
   // Chimney smoke: soft puffs that rise, drift with the wind and fade
   const PUFFS = 22;
@@ -853,13 +1047,17 @@ async function buildScene(THREE, renderer) {
   let trick = null;
   let bigN = 0;
   let smallN = 0;
+  let grinding = null;
+  let slide = 0;
+  let squash = 0;
+  // big: a kicker trick, false: a small jump trick, null: a plain hop or drop with no trick
   const launch = (v, from, big) => {
     airborne = true;
     air = from;
     vy = v;
     airT = 0;
     airDur = (v + Math.sqrt(v * v + 2 * GRAVITY * from)) / GRAVITY;
-    trick = big ? BIG[bigN++ % BIG.length] : SMALL[smallN++ % SMALL.length];
+    trick = big === null ? null : big ? BIG[bigN++ % BIG.length] : SMALL[smallN++ % SMALL.length];
   };
 
   // Scroll position -> distance down the run. Gates sit where their section is centered, kickers halfway between.
@@ -881,6 +1079,14 @@ async function buildScene(THREE, renderer) {
       const x = pathX(k.d);
       k.mesh.position.set(x, height(x, k.d), -k.d);
       k.mesh.rotation.y = -Math.atan2(pathX(k.d + 1) - x, 1);
+    });
+    rails.forEach((r, i) => {
+      r.d = gd[i + 1] - gd[i] > 90 ? gd[i] + (gd[i + 1] - gd[i]) * 0.25 : -1;
+      r.mesh.visible = r.d >= 0;
+      if (r.d < 0) return;
+      const x = pathX(r.d);
+      r.mesh.position.set(x, height(x, r.d), -r.d);
+      r.mesh.rotation.y = -Math.atan2(pathX(r.d + RL) - x, RL); // aim at the far end, so the bar follows the run
     });
   };
 
@@ -925,6 +1131,72 @@ async function buildScene(THREE, renderer) {
   let prevD = distAt(t);
   let trailMax = prevD;
   const clock = new THREE.Clock();
+
+  // Sound, off until the visitor turns it on: wind, the hiss of the board carving, a scrape on rails, a thud on landing.
+  // All made from filtered noise, so there are no audio files to download.
+  let sfx = null;
+  const makeSfx = () => {
+    const ctx = new AudioContext();
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const ch = noise.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+    const master = ctx.createGain();
+    master.connect(ctx.destination);
+    const loop = (type, freq, q) => {
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(master);
+      src.start();
+      return { filter, gain };
+    };
+    const wind = loop("lowpass", 420, 0.7);
+    const carveNoise = loop("bandpass", 1500, 0.8);
+    const set = (param, v) => param.setTargetAtTime(v, ctx.currentTime, 0.08);
+    return {
+      ctx,
+      on(yes) {
+        set(master.gain, yes ? 1 : 0);
+        if (yes) ctx.resume();
+      },
+      update(speed, carving, inAir, rail, time) {
+        set(wind.gain.gain, 0.05 + Math.min(speed, 4) * 0.025 + Math.sin(time * 0.37) * 0.015);
+        set(wind.filter.frequency, 380 + Math.min(speed, 4) * 120);
+        set(carveNoise.gain.gain, inAir ? 0 : rail ? 0.09 : Math.min(0.16, speed * 0.05 + Math.abs(carving) * 0.006));
+        set(carveNoise.filter.frequency, rail ? 3400 : 1300 + Math.abs(carving) * 60);
+        set(carveNoise.filter.Q, rail ? 5 : 0.8);
+      },
+      land(strength) {
+        const src = ctx.createBufferSource();
+        src.buffer = noise;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 260;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.25 + strength * 0.5, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        src.connect(filter).connect(gain).connect(master);
+        src.start();
+        src.stop(ctx.currentTime + 0.4);
+      },
+    };
+  };
+  const soundBtn = document.getElementById("sound");
+  soundBtn.hidden = false;
+  soundBtn.addEventListener("click", (e) => {
+    if (e.detail) soundBtn.blur(); // after a mouse click, Space should jump, not switch the sound back off
+    const on = soundBtn.getAttribute("aria-pressed") !== "true";
+    sfx ||= makeSfx();
+    sfx.on(on);
+    soundBtn.setAttribute("aria-pressed", on);
+    soundBtn.querySelector("span").textContent = on ? "Sound on" : "Sound off";
+  });
   const ease = (p) => p * p * (3 - 2 * p);
 
   await renderer.compileAsync(scene, camera);
@@ -947,7 +1219,7 @@ async function buildScene(THREE, renderer) {
     off += carve * Math.min(1, dt * 6);
     const speed = Math.abs(target - t) * 60;
 
-    // Ground under the board: the snow, or a kicker's ramp. Passing a kicker's lip going down launches a big trick.
+    // Ground under the board: the snow, a kicker's ramp or a rail. Passing a kicker's lip going down launches a big trick.
     let ground = 0;
     let rampSlope = 0;
     for (const k of kicks) {
@@ -959,6 +1231,21 @@ async function buildScene(THREE, renderer) {
       }
       if (!airborne && prevD < k.d + KL && d >= k.d + KL) launch(11, LIP, true);
     }
+    // Rails: hop up just before the bar when lined up with it, then slide while the board is on top of it
+    let onRail = null;
+    for (const r of rails) {
+      if (r.d < 0 || Math.abs(off) > 0.9) continue;
+      const u = d - r.d;
+      if (u >= 0 && u <= RL && air >= RH - (airborne ? 0.3 : 0.05)) {
+        ground = RH;
+        onRail = r;
+        r.ridden = Math.max(r.ridden, u);
+      }
+      if (!airborne && prevD < r.d - 2 && d >= r.d - 2) {
+        launch(7.6, ground, null);
+        r.ridden = 0;
+      }
+    }
     if (jumpAsked && !airborne) launch(8.5, ground, false);
     jumpAsked = false;
     let p = 0;
@@ -969,12 +1256,14 @@ async function buildScene(THREE, renderer) {
       p = Math.min(1, airT / airDur);
       if (air <= ground && vy < 0) {
         airborne = false;
+        squash = Math.min(1, -vy / 14);
+        sfx?.land(squash);
         if (trick && p > 0.85) {
           tricks++;
           showTrick(trick.name);
           showHaul();
         }
-        for (let k = 0; k < 36; k++) {
+        for (let k = 0; k < (onRail ? 8 : 36); k++) {
           const a = Math.random() * Math.PI * 2;
           const s = 2 + Math.random() * 4;
           puff(here.x, here.y + ground + 0.2, here.z, Math.cos(a) * s, 1.5 + Math.random() * 3, Math.sin(a) * s, 0.8);
@@ -982,39 +1271,58 @@ async function buildScene(THREE, renderer) {
         trick = null;
       }
     }
+    // Off the end of a rail or the side of a ramp: drop down instead of snapping to the snow
+    if (!airborne && air > ground + 0.05) launch(0, air, null);
     if (!airborne) air = ground;
+    // Back on the snow after a rail: a trick only if most of the bar was ridden
+    if (!airborne && grinding && grinding !== onRail && grinding.ridden > RL * 0.6) {
+      tricks++;
+      showTrick(grinding.name);
+      showHaul();
+    }
+    grinding = airborne ? grinding : onRail;
 
     point(d, here, off);
     point(d + 3, ahead, off);
     rider.position.copy(here);
     rider.position.y += air;
     rider.lookAt(ahead.x, rider.position.y, ahead.z);
-    // Lean into the turn: curvature of the path plus the player's own carve (less of it in the air)
+    // Lean into the turn: curvature of the path plus the player's own carve (less of it in the air or on a rail)
     const curve = pathX(d + 4) - 2 * pathX(d) + pathX(d - 4);
-    rider.rotateZ(THREE.MathUtils.clamp(-curve * 0.9 - carve * 0.08, -0.6, 0.6) * (airborne ? 0.3 : 1));
+    rider.rotateZ(THREE.MathUtils.clamp(-curve * 0.9 - carve * 0.08, -0.6, 0.6) * (airborne || onRail ? 0.3 : 1));
     // Board follows the slope, and tips up on a ramp
     rider.rotateX(Math.atan(SLOPE - rampSlope) * 0.9);
     const e = ease(p);
     const tr = trick || {};
     const grab = (tr.grab || 0) * Math.sin(Math.PI * p);
+    slide += ((onRail ? onRail.turn : 0) - slide) * Math.min(1, dt * 14);
     spinner.rotation.set(
       (tr.flip || 0) * Math.PI * 2 * e - grab * 0.35,
-      (tr.spin || 0) * Math.PI * 2 * e + (tr.shifty || 0) * Math.sin(Math.PI * p) * 1.2,
+      (tr.spin || 0) * Math.PI * 2 * e + (tr.shifty || 0) * Math.sin(Math.PI * p) * 1.2 + slide,
       (tr.cork || 0) * Math.sin(Math.PI * p) * 0.9
     );
-    armR.rotation.x = 1.2 + grab * 1.5;
-    body.scale.y = 1 - grab * 0.12;
-    shadow.position.set(here.x, here.y + ground + 0.05, here.z);
+    // Body: knees soak up each landing, a crouch on the ramp, arms up for balance in the air and out on a rail
+    squash = Math.max(0, squash - dt * 3.5);
+    const crouch = Math.max(squash, rampSlope > 0 ? 0.45 : 0, grab * 0.6, onRail ? 0.3 : 0);
+    upper.position.y = -crouch * 0.38;
+    upper.rotation.z = -crouch * 0.12;
+    const balance = airborne ? Math.sin(Math.PI * p) * 0.35 : onRail ? 0.3 : 0;
+    armL.rotation.x = -1.2 - balance;
+    armR.rotation.x = 1.2 + balance + grab * 1.3;
+    armL.rotation.z = armR.rotation.z = THREE.MathUtils.clamp(carve * 0.05, -0.4, 0.4);
+    if (onRail && SPRAY && Math.random() < 0.6) {
+      puff(here.x, here.y + RH, here.z, (Math.random() - 0.5) * 2, 1 + Math.random() * 1.5, 1 + Math.random() * 2, 0.35);
+    }
     shadow.scale.setScalar(1 / (1 + (air - ground) * 0.2));
     sun.target.position.copy(here);
     sun.position.copy(here).add(sunOffset);
 
-    // Track: add a point every half metre going down; riding back up wipes it. In the air the track dips under the snow.
+    // Track: add a point every half metre going down; riding back up wipes it. In the air or on a rail the track dips under the snow.
     if (d < trailMax - 3) trailPts.length = 0;
     trailMax = trailPts.length ? Math.max(trailMax, d) : d;
     const last = trailPts[trailPts.length - 1];
     if (!last || Math.hypot(here.x - last.x, here.z - last.z) > 0.5) {
-      trailPts.push(here.clone().setY(here.y + (airborne ? -1 : ground + 0.12)));
+      trailPts.push(here.clone().setY(here.y + (airborne || onRail ? -1 : ground + 0.12)));
       if (trailPts.length > TRAIL) trailPts.shift();
       updateTrail();
     }
@@ -1031,10 +1339,12 @@ async function buildScene(THREE, renderer) {
       m.position.y += 1.8 + (reduceMotion ? 0 : Math.sin(clock.elapsedTime * 3 + i) * 0.3);
       m.rotation.set(0, reduceMotion ? 0 : clock.elapsedTime * 2 + i, 0);
       m.scale.setScalar(got[i] ? 0 : 1);
+      glowPos.set(got[i] ? [0, -1e4, 0] : [m.position.x, m.position.y, m.position.z], i * 3);
       m.updateMatrix();
       stars.setMatrixAt(i, m.matrix);
     }
     stars.instanceMatrix.needsUpdate = true;
+    glowGeo.attributes.position.needsUpdate = true;
     prevD = d;
 
     if (SPRAY) {
@@ -1066,6 +1376,8 @@ async function buildScene(THREE, renderer) {
     if (!reduceMotion) {
       moveChairs(clock.elapsedTime);
       moveSmoke(dt);
+      moveOthers(clock.elapsedTime);
+      clouds.rotation.y += dt * 0.003;
     }
 
     // Camera rides behind and above the rider; on phones a bit higher so cards don't hide the rider
@@ -1081,7 +1393,15 @@ async function buildScene(THREE, renderer) {
     }
     camera.position.lerp(camTarget, Math.min(1, dt * 5));
     camera.lookAt(lookTarget);
+    // Banners fade out as the camera flies through a gate, instead of filling the screen
+    for (const g of gates) {
+      const gap = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y - 5.6, camera.position.z - g.position.z);
+      g.userData.banner.material.opacity = THREE.MathUtils.clamp((gap - 6) / 5, 0, 1);
+      g.userData.banner.visible = gap > 6;
+    }
     sky.position.copy(camera.position);
+    clouds.position.copy(camera.position);
+    sfx?.update(speed, carve, airborne, onRail, clock.elapsedTime);
 
     if (FLAKES) {
       flakes.position.copy(camera.position);
