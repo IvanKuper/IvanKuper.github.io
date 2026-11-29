@@ -79,6 +79,26 @@ body::after {
   color: #fff;
 }
 .brand img { border-radius: 7px; }
+.tools { display: flex; align-items: center; gap: 6px; }
+.sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sound:hover, .sound:focus-visible { background: #fff; color: var(--ink); }
+.sound[aria-pressed="false"] .wave { opacity: 0.3; }
+.sound[hidden], .no-webgl .sound { display: none; }
 .links { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .links a {
   font-size: 0.85rem;
@@ -362,6 +382,12 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
   box-shadow: none;
 }
 .grid span { font-size: 0.8rem; color: var(--ink-soft); }
+
+@media (max-width: 420px) {
+  /* Icon only on narrow phones; the label stays for screen readers */
+  .sound { padding: 7px 10px; }
+  .sound span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 
 @media (max-width: 720px) {
   .links a:not(:last-child) { display: none; }

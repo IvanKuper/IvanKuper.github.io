@@ -47,11 +47,17 @@
 
     <header class="topbar">
       <a class="brand" href="#start"><img src="assets/img/icon.svg" alt="" width="28" height="28" />Ivan Kuper</a>
-      <nav class="links" aria-label="Quick links">
-        <a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
-        <a href="classic.html">Classic site</a>
-      </nav>
+      <div class="tools">
+        <button class="sound" id="sound" type="button" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <span>Sound off</span>
+        </button>
+        <nav class="links" aria-label="Quick links">
+          <a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
+          <a href="classic.html">Classic site</a>
+        </nav>
+      </div>
       <div class="progress" aria-hidden="true"><i id="progress"></i></div>
     </header>
 
