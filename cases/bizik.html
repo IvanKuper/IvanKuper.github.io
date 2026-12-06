@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BiziK: digital business cards | Ivan Kuper</title>
+<meta name="description" content="A small web app where a business makes a digital card, shares it with a link or QR code, and customers call in one tap.">
+<meta name="theme-color" content="#2f5f9e">
+<link rel="canonical" href="https://ivankuper.github.io/cases/bizik.html">
+<meta property="og:title" content="BiziK: digital business cards | Ivan Kuper">
+<meta property="og:description" content="A small web app where a business makes a digital card, shares it with a link or QR code, and customers call in one tap.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ivankuper.github.io/cases/bizik.html">
+<meta property="og:image" content="https://ivankuper.github.io/assets/img/og.jpg">
+<link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="../snow/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="case.css">
+</head>
+<body>
+<header class="bar"><a href="../index.html">← Ivan Kuper</a><nav aria-label="Case studies"><a href="index.html">All case studies</a><a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a></nav></header>
+<main><article>
+<p class="eyebrow">Case study</p>
+<h1>BiziK: digital business cards</h1>
+<p class="lead">A small web app where a business makes a digital card, shares it with a link or QR code, and customers call in one tap.</p>
+<figure class="hero-shot"><img src="../snow/img/bizik.webp" alt="BiziK home page with a sample digital business card" width="960" height="533"></figure>
+<h2>The problem</h2><p>Paper business cards get lost and cost money to reprint, and small businesses often have no site at all. I wanted a free, two-minute way to be findable online.</p>
+<h2>What I built</h2><ul class="facts"><li>Sign up as a visitor or as a business; business users create, edit and delete their own cards, with a live preview while typing.</li><li>A public directory with search by name, description or address, a one-tap Call button (a tel: link) and a QR dialog for sharing a card.</li><li>A JWT login on an Express API, protected routes on the client, rate limiting and a dark mode.</li><li>Moved from Create React App to Vite in 2026, which made builds about 1.4 seconds and cleared every dependency vulnerability (npm audit: 0).</li></ul>
+<h2>Technology</h2><ul class="chips"><li>React</li><li>TypeScript</li><li>Vite</li><li>Tailwind</li><li>Express</li><li>MongoDB</li><li>JWT</li><li>Netlify</li><li>Render</li></ul>
+<h2>Screenshots</h2><div class="shots"><figure><img src="img/bizik-cards.jpg" alt="Public card directory on desktop with four demo businesses" loading="lazy" width="1280" height="800"><figcaption>The public directory with demo cards</figcaption></figure>
+<figure class="phone"><img src="img/bizik-mobile.jpg" alt="The same directory on a phone" loading="lazy" width="390" height="844"><figcaption>The same page on a phone</figcaption></figure></div>
+<h2>Links</h2><p><a class="btn" href="https://bizik.netlify.app/" target="_blank" rel="noopener">Open the site</a><a class="btn ghost" href="https://github.com/IvanKuper/BiziK" target="_blank" rel="noopener">View code</a></p>
+<p class="small">The API sleeps on free hosting: the first load can take up to a minute.</p>
+<nav class="pager" aria-label="Other case studies"><a href="games.html">← Games</a><a href="storm.html">StoRM →</a></nav>
+</article></main>
+<footer>© 2026 Ivan Kuper · <a href="mailto:IvanKuper7@gmail.com">IvanKuper7@gmail.com</a></footer>
+</body>
+</html>
