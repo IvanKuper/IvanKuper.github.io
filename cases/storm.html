@@ -12,8 +12,15 @@
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://ivankuper.github.io/cases/storm.html">
 <meta property="og:image" content="https://ivankuper.github.io/assets/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ivan Kuper portfolio: a snowboarder at the top of a 3D mountain run">
+<meta property="og:site_name" content="Ivan Kuper">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
 <link rel="preload" href="../snow/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../snow/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="case.css">
 </head>
 <body>
@@ -22,11 +29,11 @@
 <p class="eyebrow">Case study</p>
 <h1>StoRM: sports gear store</h1>
 <p class="lead">A full online store for sports gear: catalog, search, cart, checkout and admin pages.</p>
-<figure class="hero-shot"><img src="../snow/img/storm.webp" alt="StoRM store home page with a product carousel" width="960" height="533"></figure>
+<figure class="hero-shot"><img src="../snow/img/storm.webp" srcset="../snow/img/storm-480.webp 480w, ../snow/img/storm.webp 960w" sizes="(min-width: 960px) 880px, 100vw" alt="StoRM store home page with a product carousel" width="960" height="533"></figure>
 <h2>The problem</h2><p>I wanted to learn what a real shop needs beyond pretty product cards: carts that survive a refresh, orders tied to users, and money handled safely.</p>
 <h2>What I built</h2><ul class="facts"><li>Product catalog with search, ratings and reviews, and a cart that is kept between visits.</li><li>Checkout with PayPal, plus a clearly labeled demo payment when no PayPal keys are set, so the flow can be tried safely.</li><li>Admin pages for products, orders and users; image upload is admin-only.</li><li>A security pass: prices and payments are verified on the server, users see only their own orders, and the API has security headers and rate limits.</li></ul>
 <h2>Technology</h2><ul class="chips"><li>React</li><li>Redux</li><li>Node.js</li><li>Express</li><li>MongoDB</li><li>PayPal</li><li>Render</li></ul>
-<h2>Screenshots</h2><div class="shots"><figure><img src="img/storm-products.jpg" alt="StoRM product grid with seven sports products and prices" loading="lazy" width="1280" height="800"><figcaption>The product grid</figcaption></figure></div>
+<h2>Screenshots</h2><div class="shots"><figure><img src="img/storm-products.webp" srcset="img/storm-products-640.webp 640w, img/storm-products.webp 1280w" sizes="(min-width: 960px) 880px, 100vw" alt="StoRM product grid with seven sports products and prices" loading="lazy" width="1280" height="800"><figcaption>The product grid</figcaption></figure></div>
 <h2>Links</h2><p><a class="btn" href="https://storm-shop.onrender.com/" target="_blank" rel="noopener">Open the store</a><a class="btn ghost" href="https://github.com/IvanKuper/StoRM-Master" target="_blank" rel="noopener">View code</a></p>
 <p class="small">Demo payment only: no real money moves. Free hosting, so the first load can take up to a minute.</p>
 <nav class="pager" aria-label="Other case studies"><a href="bizik.html">← BiziK</a><a href="greece.html">Greece →</a></nav>

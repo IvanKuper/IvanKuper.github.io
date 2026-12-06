@@ -12,8 +12,15 @@
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://ivankuper.github.io/cases/greece.html">
 <meta property="og:image" content="https://ivankuper.github.io/assets/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ivan Kuper portfolio: a snowboarder at the top of a 3D mountain run">
+<meta property="og:site_name" content="Ivan Kuper">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
 <link rel="preload" href="../snow/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../snow/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="case.css">
 </head>
 <body>
@@ -22,12 +29,12 @@
 <p class="eyebrow">Case study</p>
 <h1>Greece: business platform</h1>
 <p class="lead">A marketing site and a CRM workspace for a staffing and maintenance company, in Hebrew, English and Russian.</p>
-<figure class="hero-shot"><img src="../snow/img/greece.webp" alt="Greece marketing site home page in Hebrew" width="960" height="533"></figure>
+<figure class="hero-shot"><img src="../snow/img/greece.webp" srcset="../snow/img/greece-480.webp 480w, ../snow/img/greece.webp 960w" sizes="(min-width: 960px) 880px, 100vw" alt="Greece marketing site home page in Hebrew" width="960" height="533"></figure>
 <h2>The problem</h2><p>The company needed a site that brings in leads and a back office where staff can follow them, quote them and report on them, without juggling spreadsheets.</p>
 <h2>What I built</h2><ul class="facts"><li>A multilingual public site (right-to-left Hebrew, English, Russian) with light and dark themes and a contact form that emails the business.</li><li>A CRM workspace for leads, quotes and reports behind two-factor login, account lockout and an audit log.</li><li>Automated unit and end-to-end browser tests on every push, a Docker image and numbered database migrations.</li><li>A real deployment for the business itself, kept awake and monitored.</li></ul>
 <h2>Technology</h2><ul class="chips"><li>Node.js</li><li>Express</li><li>SQL</li><li>Puppeteer</li><li>Docker</li><li>GitHub Actions</li></ul>
-<h2>Screenshots</h2><div class="shots"><figure><img src="img/greece-services.jpg" alt="Greece services section with two service cards in Hebrew" loading="lazy" width="1280" height="800"><figcaption>The services section (Hebrew, right to left)</figcaption></figure>
-<figure class="phone"><img src="img/greece-mobile.jpg" alt="Greece home page on a phone" loading="lazy" width="390" height="844"><figcaption>The same site on a phone</figcaption></figure></div>
+<h2>Screenshots</h2><div class="shots"><figure><img src="img/greece-services.webp" srcset="img/greece-services-640.webp 640w, img/greece-services.webp 1280w" sizes="(min-width: 600px) 440px, 100vw" alt="Greece services section with two service cards in Hebrew" loading="lazy" width="1280" height="800"><figcaption>The services section (Hebrew, right to left)</figcaption></figure>
+<figure class="phone"><img src="img/greece-mobile.webp" alt="Greece home page on a phone" loading="lazy" width="390" height="844"><figcaption>The same site on a phone</figcaption></figure></div>
 <h2>Links</h2><p><a class="btn" href="https://greece-k88x.onrender.com/" target="_blank" rel="noopener">Open the demo</a><a class="btn ghost" href="https://github.com/IvanKuper/Greece" target="_blank" rel="noopener">View code</a></p>
 <p class="small">This is the portfolio demo copy. The business runs its own private deployment. Free hosting: the first load can take up to a minute.</p>
 <nav class="pager" aria-label="Other case studies"><a href="storm.html">← StoRM</a><a href="imdb.html">TV Show Search →</a></nav>
