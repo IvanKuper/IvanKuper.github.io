@@ -1,0 +1,11 @@
+{
+  "name": "my-portfolio",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "http-server": "^14.1.1"
+  }
+}
