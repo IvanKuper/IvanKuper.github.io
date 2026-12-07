@@ -111,6 +111,9 @@ body::after {
   transition: background 0.2s, color 0.2s;
 }
 .links a:hover, .links a:focus-visible { background: #fff; color: var(--ink); }
+.links .mail { background: var(--accent-strong); border-color: var(--accent-strong); }
+/* Tablets: five pills do not fit next to the name; the hero Resume button leads to the classic page */
+@media (max-width: 1000px) { .links .classic { display: none; } }
 .progress { position: absolute; inset: auto 0 0 0; height: 3px; background: rgba(255, 255, 255, 0.15); }
 .progress i {
   display: block;
@@ -207,7 +210,7 @@ main { position: relative; z-index: 2; }
   padding: 110px clamp(16px, 6vw, 96px);
 }
 .stop:nth-child(even) { justify-content: flex-end; padding-right: clamp(16px, 9vw, 140px); }
-.hero { min-height: 100vh; }
+.hero { min-height: 100vh; padding-top: 84px; padding-bottom: 24px; }
 
 .card {
   width: min(470px, 100%);
@@ -224,6 +227,7 @@ main { position: relative; z-index: 2; }
 }
 .card.in { opacity: 1; transform: none; }
 .card.wide { width: min(780px, 100%); }
+.hero .card { width: min(580px, 100%); }
 .no-webgl .card { opacity: 1; transform: none; }
 /* Children rise in one after another when a card arrives */
 .card > * { transition: opacity 0.5s, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -270,6 +274,9 @@ h1 em { font-style: normal; color: var(--accent-strong); }
 h2 { font-size: clamp(1.6rem, 3.4vw, 2.35rem); }
 p { margin: 0 0 14px; color: var(--ink-soft); text-wrap: pretty; }
 .key.wide { width: auto; padding: 0 7px; font-size: 0.7rem; }
+/* One running line with keys inside it, so it wraps like text on phones */
+.hint .line { line-height: 2; }
+.hint .line .key { vertical-align: middle; }
 .hint { display: flex; align-items: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
 .key {
   display: inline-grid;
@@ -347,6 +354,7 @@ p { margin: 0 0 14px; color: var(--ink-soft); text-wrap: pretty; }
 .btn.ghost { background: rgba(255, 255, 255, 0.6); color: var(--ink); border-color: var(--line); box-shadow: none; }
 .btn.ghost:hover, .btn.ghost:focus-visible { background: #fff; }
 a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; }
+.cta { margin: 4px 0 18px; }
 .small { margin: 12px 0 0; font-size: 0.85rem; }
 .small a { display: inline-block; padding: 8px 0; }
 .foot { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.75rem; }
@@ -403,7 +411,8 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
     justify-content: center;
     padding: 90px 14px 48px;
   }
-  .hero { min-height: 100vh; }
+  /* Top-aligned, so a late font swap grows the card downward instead of moving it */
+  .hero { min-height: 100vh; align-items: flex-start; padding-top: 112px; }
   .card { background: rgba(255, 255, 255, 0.9); border-radius: 20px; }
   .facts { font-size: 0.88rem; }
   .grid { grid-template-columns: 1fr 1fr; gap: 8px; }
