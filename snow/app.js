@@ -1343,11 +1343,15 @@ async function buildScene(THREE, renderer) {
     await breathe();
   }
   parts.forEach((o, i) => (o.visible = shown[i]));
+  let resting = false; // the rider stands still: no scrolling, steering or jump
+  let odd = false;
   renderer.setAnimationLoop(() => {
+    // Phones and slow computers draw every second frame while the rider rests, which halves the work and saves battery
+    if (resting && quality > 0 && !jumpAsked && !input && (odd = !odd)) return;
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.05);
     // Every 90 frames: two slow runs in a row (under 40 frames a second) step the quality down
-    if (quality < DPR.length - 1 && raw < 0.25 && !document.hidden) {
+    if (quality < DPR.length - 1 && !(resting && quality > 0) && raw < 0.25 && !document.hidden) {
       probeTime += raw;
       if (++probe === 90) {
         slowRuns = probeTime / 90 > 1 / 40 ? slowRuns + 1 : 0;
@@ -1368,6 +1372,7 @@ async function buildScene(THREE, renderer) {
     }
     t = reduceMotion ? target : t + (target - t) * Math.min(1, dt * 3.5);
     const d = distAt(t);
+    resting = Math.abs(target - t) < 0.0002 && !input && !airborne && Math.abs(steer - off) < 0.01;
 
     steer = THREE.MathUtils.clamp(steer + input * dt * 24, -11, 11);
     const carve = steer - off;
