@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Working with AI: two Claude features | Ivan Kuper</title>
+<meta name="description" content="Two features built with the Claude API: a question assistant on a restaurant's ordering site and a customer summary in a CRM.">
+<meta name="theme-color" content="#2f5f9e">
+<link rel="canonical" href="https://ivankuper.github.io/cases/ai.html">
+<meta property="og:title" content="Working with AI: two Claude features | Ivan Kuper">
+<meta property="og:description" content="Two features built with the Claude API: a question assistant on a restaurant's ordering site and a customer summary in a CRM.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ivankuper.github.io/cases/ai.html">
+<meta property="og:image" content="https://ivankuper.github.io/assets/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ivan Kuper portfolio: a snowboarder at the top of a 3D mountain run">
+<meta property="og:site_name" content="Ivan Kuper">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="preload" href="../snow/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../snow/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="case.css">
+</head>
+<body>
+<header class="bar"><a href="../index.html">← Ivan Kuper</a><nav aria-label="Case studies"><a href="index.html">All case studies</a><a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a></nav></header>
+<main><article>
+<p class="eyebrow">Case study</p>
+<h1>Working with AI: two Claude features</h1>
+<p class="lead">A question assistant on a restaurant's ordering site, and a one-click customer summary in a CRM. Both call the Claude API from the server, and both are told to use only facts from the system's own data.</p>
+<figure class="hero-shot"><img src="img/sushi-assistant.webp" srcset="img/sushi-assistant-640.webp 640w, img/sushi-assistant.webp 1280w" sizes="(min-width: 960px) 880px, 100vw" alt="Sushi Lovers site with the Lovi assistant open and five quick questions" width="1280" height="800"></figure>
+<h2>The problem</h2><p>A language model writes good answers, but it does not know today's menu or a customer's open invoices, and it can make things up. I wanted AI answers that stay with the facts each system already has.</p>
+<h2>What I built</h2><ul class="facts"><li>Lovi, an assistant on the Sushi Lovers ordering site. It answers questions about the menu, delivery and opening hours in Hebrew, English, Russian and Ukrainian, and the answer appears as it is being written.</li><li>Every question goes to Claude together with the site's own menu and prices, plus sold-out dishes and closed days read from Supabase.</li><li>Lovi only answers questions. It cannot place or change an order, and it is told to send allergy and kosher questions to the restaurant.</li><li>Limits on question length, questions per visitor and answers per day. If the AI service does not answer, the chat shows the restaurant's phone and WhatsApp, and ordering works as usual.</li><li>A "Summarize account" button in the Greece CRM: Claude turns a customer's deals, projects, invoices and open requests into one short paragraph for the staff member about to contact them. The contact person's name, phone and email are not sent, and each summary is written to the audit log.</li><li>Automated tests for the assistant that replace the AI service with a stand-in, so they run without a key and cost nothing.</li></ul>
+<h2>Technology</h2><ul class="chips"><li>Claude API</li><li>React</li><li>TypeScript</li><li>Supabase</li><li>Netlify Functions</li><li>Node.js</li><li>Express</li></ul>
+<h2>Screenshots</h2><div class="shots"><figure class="phone"><img src="img/sushi-assistant-mobile.webp" alt="The Lovi assistant filling a phone screen, with quick questions and a text box" loading="lazy" width="390" height="844"><figcaption>The assistant on a phone</figcaption></figure></div>
+<h2>Links</h2><p><a class="btn" href="https://sushilovers.netlify.app/" target="_blank" rel="noopener">Open the restaurant site</a><a class="btn ghost" href="https://github.com/IvanKuper/Greece" target="_blank" rel="noopener">View the CRM code</a></p>
+<p class="small">The assistant shows only while it is switched on for the restaurant. The CRM summary needs its own API key, so it may be off in the demo. The restaurant site's code is private.</p>
+<nav class="pager" aria-label="Other case studies"><a href="greece.html">← Greece</a><a href="imdb.html">TV Show Search →</a></nav>
+</article></main>
+<footer>© 2026 Ivan Kuper · <a href="mailto:IvanKuper7@gmail.com">IvanKuper7@gmail.com</a></footer>
+</body>
+</html>
