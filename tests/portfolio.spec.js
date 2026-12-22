@@ -159,3 +159,23 @@ test.describe("classic site", () => {
     });
   });
 });
+
+test("case studies: every picture is sharp enough for its place and keeps its shape", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const name of ["index", "ai", "bizik", "games", "greece", "imdb", "storm"]) {
+    await page.goto(`/cases/${name}.html`);
+    const bad = await page.locator("main img").evaluateAll((imgs) =>
+      Promise.all(imgs.map(async (img) => {
+        const file = new Image();
+        img.loading = "eager";
+        await img.decode();
+        file.src = img.currentSrc;
+        await file.decode();
+        const shape = file.naturalWidth / file.naturalHeight / (img.getAttribute("width") / img.getAttribute("height"));
+        const ok = file.naturalWidth >= img.clientWidth && Math.abs(shape - 1) < 0.02;
+        return ok ? "" : `${img.getAttribute("src")} file ${file.naturalWidth}x${file.naturalHeight}, shown ${img.clientWidth} wide`;
+      }))
+    );
+    expect(bad.filter(Boolean), name).toEqual([]);
+  }
+});
