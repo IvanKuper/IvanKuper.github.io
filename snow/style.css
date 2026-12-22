@@ -213,9 +213,10 @@ main { position: relative; z-index: 2; }
   min-height: 150vh;
   display: flex;
   align-items: center;
-  padding: 110px clamp(16px, 6vw, 96px);
+  /* The right side stays free for the star counter and the rail */
+  padding: 110px 140px 110px clamp(16px, 6vw, 96px);
 }
-.stop:nth-child(even) { justify-content: flex-end; padding-right: clamp(16px, 9vw, 140px); }
+.stop:nth-child(even) { justify-content: flex-end; }
 .hero { min-height: 100vh; padding-top: 84px; padding-bottom: 24px; }
 
 .card {

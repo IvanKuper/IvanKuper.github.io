@@ -81,3 +81,15 @@ test("short laptop screen: each project's title and buttons are in view together
     expect(buttons, `${id} buttons`).toBeLessThanOrEqual(720);
   }
 });
+
+test("tablet and laptop: the star counter never covers a card", async ({ page }) => {
+  await page.goto("/");
+  for (const width of [768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [card, meter] = await page.evaluate(() => [
+      Math.max(...[...document.querySelectorAll(".card")].map((c) => c.getBoundingClientRect().right)),
+      document.querySelector(".hud").getBoundingClientRect().left,
+    ]);
+    expect(card, `at ${width}`).toBeLessThanOrEqual(meter);
+  }
+});
