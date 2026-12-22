@@ -1,7 +1,7 @@
 # Ivan Kuper – Portfolio
 
 My personal portfolio site. The main page is a small 3D snowboarding run: scroll (or swipe) to ride down the
-mountain, steer with the arrow keys to catch stars, and stop at a checkpoint for each project.
+mountain, steer with the arrow keys to catch stars, and stop at a checkpoint for each project. With "reduce motion" turned on, the page stays still and shows the same content.
 
 **Live:** https://ivankuper.github.io
 
@@ -26,3 +26,13 @@ python -m http.server 5173
 ```
 
 then open http://localhost:5173.
+
+## Tests
+Playwright opens the real pages in Chromium: links, form, menu, keyboard use, automatic accessibility checks (axe)
+and the 3D ride itself. The same tests run on every pull request.
+
+```
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
