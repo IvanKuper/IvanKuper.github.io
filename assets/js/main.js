@@ -58,17 +58,6 @@
   onscroll(document, navbarlinksActive);
 
   /**
-   * Scrolls to an element with header offset
-   */
-  const scrollto = (el) => {
-    let elementPos = select(el).offsetTop;
-    window.scrollTo({
-      top: elementPos,
-      behavior: "smooth",
-    });
-  };
-
-  /**
    * Back to top button
    */
   let backtotop = select(".back-to-top");
@@ -85,47 +74,25 @@
   }
 
   /**
-   * Mobile nav toggle
+   * Mobile nav: the button, Escape and a tap on a link. Section links are plain anchors, so keyboard focus moves with them.
    */
-  on("click", ".mobile-nav-toggle", function (e) {
-    select("body").classList.toggle("mobile-nav-active");
-    this.classList.toggle("bi-list");
-    this.classList.toggle("bi-x");
+  const navToggle = select(".mobile-nav-toggle");
+  const showNav = (open) => {
+    select("body").classList.toggle("mobile-nav-active", open);
+    navToggle.classList.toggle("bi-list", !open);
+    navToggle.classList.toggle("bi-x", open);
+    navToggle.setAttribute("aria-expanded", open);
+  };
+  const navOpen = () => select("body").classList.contains("mobile-nav-active");
+  on("click", ".mobile-nav-toggle", () => showNav(!navOpen()));
+  on("click", ".scrollto", () => showNav(false), true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !navOpen()) return;
+    showNav(false);
+    navToggle.focus();
   });
 
-  /**
-   * Scrool with ofset on links with a class name .scrollto
-   */
-  on(
-    "click",
-    ".scrollto",
-    function (e) {
-      if (select(this.hash)) {
-        e.preventDefault();
-
-        let body = select("body");
-        if (body.classList.contains("mobile-nav-active")) {
-          body.classList.remove("mobile-nav-active");
-          let navbarToggle = select(".mobile-nav-toggle");
-          navbarToggle.classList.toggle("bi-list");
-          navbarToggle.classList.toggle("bi-x");
-        }
-        scrollto(this.hash);
-      }
-    },
-    true,
-  );
-
-  /**
-   * Scroll with ofset on page load with hash links in the url
-   */
-  window.addEventListener("load", () => {
-    if (window.location.hash) {
-      if (select(window.location.hash)) {
-        scrollto(window.location.hash);
-      }
-    }
-  });
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /**
    * Hero type effect
@@ -134,7 +101,8 @@
   if (typed) {
     let typed_strings = typed.getAttribute("data-typed-items");
     typed_strings = typed_strings.split(",");
-    new Typed(".typed", {
+    if (reduceMotion) typed.textContent = typed_strings[0];
+    else new Typed(".typed", {
       strings: typed_strings,
       loop: true,
       typeSpeed: 100,
@@ -153,17 +121,13 @@
         itemSelector: ".portfolio-item",
       });
 
-      let portfolioFilters = select("#portfolio-flters li", true);
+      let portfolioFilters = select("#portfolio-flters button", true);
 
       on(
         "click",
-        "#portfolio-flters li",
-        function (e) {
-          e.preventDefault();
-          portfolioFilters.forEach(function (el) {
-            el.classList.remove("filter-active");
-          });
-          this.classList.add("filter-active");
+        "#portfolio-flters button",
+        function () {
+          portfolioFilters.forEach((el) => el.setAttribute("aria-pressed", el === this));
 
           portfolioIsotope.arrange({
             filter: this.getAttribute("data-filter"),
@@ -182,6 +146,7 @@
    */
   window.addEventListener("load", () => {
     AOS.init({
+      disable: reduceMotion,
       duration: 1000,
       easing: "ease-in-out",
       once: true,

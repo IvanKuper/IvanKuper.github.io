@@ -6,8 +6,8 @@ test.beforeEach(({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
 });
 
-const SECTIONS = ["start", "about", "greece", "storm", "bizik", "arcade", "contact"];
-const RAIL = ["Top", "About", "Greece", "StoRM", "BiziK", "More", "Lodge"];
+const SECTIONS = ["start", "about", "greece", "sushi", "storm", "bizik", "arcade", "contact"];
+const RAIL = ["Top", "About", "Greece", "Sushi", "StoRM", "BiziK", "More", "Lodge"];
 
 // Every local file a page asks for (images, styles, scripts, links to other local pages) must exist.
 async function expectLocalFilesExist(page, request) {
@@ -27,7 +27,7 @@ test.describe("main site (snow run)", () => {
   test("loads with the headline, every section, and no script errors", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle("Ivan Kuper | Full-Stack Developer");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("what I build");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("web apps end to end");
     for (const id of SECTIONS) await expect(page.locator(`#${id}`)).toBeAttached();
     await expect(page.locator("html.no-webgl")).toHaveCount(1); // three.js is blocked in tests, the page must still work
     expect(errors).toEqual([]);
@@ -121,9 +121,9 @@ test.describe("classic site", () => {
     const visible = () =>
       page.$$eval(".portfolio-item", (items) => items.filter((i) => getComputedStyle(i).display !== "none").length);
     const all = await visible();
-    await page.locator('#portfolio-flters li[data-filter=".filter-web"]').click();
+    await page.locator('#portfolio-flters [data-filter=".filter-web"]').click();
     await expect.poll(visible).toBeLessThan(all);
-    await page.locator('#portfolio-flters li[data-filter="*"]').click();
+    await page.locator('#portfolio-flters [data-filter="*"]').click();
     await expect.poll(visible).toBe(all);
   });
 

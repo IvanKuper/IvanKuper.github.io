@@ -76,7 +76,7 @@
     <a class="skip-link" href="#main">Skip to content</a>
 
     <!-- ======= Mobile nav toggle button ======= -->
-    <i class="bi bi-list mobile-nav-toggle d-xl-none"></i>
+    <button type="button" class="bi bi-list mobile-nav-toggle d-xl-none" aria-label="Menu" aria-expanded="false" aria-controls="header"></button>
 
     <!-- ======= Header ======= -->
     <header id="header">
@@ -152,6 +152,7 @@
     <!-- ======= Hero Section ======= -->
     <section
       id="hero"
+      aria-label="Introduction"
       class="d-flex flex-column justify-content-center align-items-center"
     >
       <div class="hero-container">
@@ -419,7 +420,7 @@
                   class="purecounter"
                 ></span>
                 <p>
-                  <strong>Business in production</strong> A real company runs its site and CRM on my code
+                  <strong>Business in production</strong> A real company runs its CRM on my code
                 </p>
               </div>
             </div>
@@ -559,8 +560,8 @@
                 </p>
                 <ul>
                   <li>
-                    Built the company's marketing site and staff CRM: leads,
-                    quotes, job listings and reports, in three languages.
+                    Built the company's staff CRM (leads, quotes, job listings
+                        and reports) and maintain its marketing site in three languages.
                   </li>
                   <li>
                     Secure login with two-factor authentication and passkeys,
@@ -629,12 +630,12 @@
 
           <div class="row" data-aos="fade-up">
             <div class="col-lg-12 d-flex justify-content-center">
-              <ul id="portfolio-flters">
-                <li data-filter="*" class="filter-active">All</li>
-                <li data-filter=".filter-app">App</li>
-                <li data-filter=".filter-card">Landing</li>
-                <li data-filter=".filter-web">Web</li>
-              </ul>
+              <div id="portfolio-flters" role="group" aria-label="Show projects of one kind">
+                <button type="button" data-filter="*" aria-pressed="true">All</button>
+                <button type="button" data-filter=".filter-app" aria-pressed="false">App</button>
+                <button type="button" data-filter=".filter-card" aria-pressed="false">Landing</button>
+                <button type="button" data-filter=".filter-web" aria-pressed="false">Web</button>
+              </div>
             </div>
           </div>
 
@@ -1085,20 +1086,19 @@
           All rights reserved <span id="current-year"></span>
         </div>
       </div>
-    </footer>
-    <!-- End  Footer -->
-
     <a
       href="#"
       class="back-to-top d-flex align-items-center justify-content-center"
       aria-label="Back to top"
       ><i class="bi bi-arrow-up-short"></i
     ></a>
+    </footer>
+    <!-- End  Footer -->
+
 
     <!-- Vendor JS Files -->
     <script defer src="assets/vendor/purecounter/purecounter_vanilla.js"></script>
     <script defer src="assets/vendor/aos/aos.js"></script>
-    <script defer src="assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
     <script defer src="assets/vendor/isotope-layout/isotope.pkgd.min.js"></script>
     <script defer src="assets/vendor/typed.js/typed.min.js"></script>
     <script>

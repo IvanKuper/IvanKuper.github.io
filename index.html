@@ -43,6 +43,7 @@
     </script>
   </head>
   <body>
+    <a class="skip" href="#greece">Skip to the projects</a>
     <canvas id="scene" aria-hidden="true"></canvas>
 
     <header class="topbar">
@@ -89,8 +90,8 @@
             <a class="btn ghost" href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
             <a class="btn ghost" href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
           </p>
-          <p class="hint"><span class="key">↓</span> Scroll or swipe to ride down to the projects</p>
-          <p class="hint steer"><span class="line"><span class="key">←</span><span class="key">→</span>Steer to catch stars,&nbsp;<span class="key wide">Space</span>jump (on a phone: swipe and tap)</span></p>
+          <p class="hint"><span class="key">↓</span> <span class="keys">Scroll to ride down to the projects</span><span class="touch">Swipe up to ride to the projects</span></p>
+          <p class="hint steer"><span class="line keys"><span class="key">←</span><span class="key">→</span>Steer to catch stars,&nbsp;<span class="key wide">Space</span>jump</span><span class="touch"><span class="key">↔</span>Swipe to steer, tap to jump</span></p>
         </div>
       </section>
 
@@ -133,9 +134,30 @@
         </div>
       </section>
 
-      <section id="storm" class="stop project" data-label="StoRM">
+      <section id="sushi" class="stop project" data-label="Sushi">
         <div class="card">
           <p class="eyebrow">Checkpoint 3 · Main project</p>
+          <h2>Sushi Lovers ordering site</h2>
+          <img src="cases/img/sushi-assistant-640.webp" srcset="cases/img/sushi-assistant-640.webp 640w, cases/img/sushi-assistant.webp 1280w" sizes="(min-width: 600px) 400px, 90vw" alt="Sushi Lovers site with the Lovi assistant open" loading="lazy" width="1280" height="800" />
+          <p>
+            Online ordering for a real restaurant in Nahariya, in Hebrew, English, Russian and
+            Ukrainian, with an admin panel for orders, sold-out dishes and reports.
+          </p>
+          <ul class="facts">
+            <li>Lovi, an assistant on the Claude API that answers from the site's own menu</li>
+            <li>The server recalculates every price before an order is saved</li>
+            <li>Unit, database and browser tests; two-factor login for staff</li>
+          </ul>
+          <ul class="chips"><li>React</li><li>TypeScript</li><li>Supabase</li><li>Netlify Functions</li><li>Claude API</li><li>Playwright</li></ul>
+          <a class="btn" href="https://sushilovers.netlify.app/" target="_blank" rel="noopener">Open site</a>
+          <a class="btn ghost" href="cases/ai.html">AI case study</a>
+          <p class="small">Lovi shows only while the restaurant has it switched on. The code is private.</p>
+        </div>
+      </section>
+
+      <section id="storm" class="stop project" data-label="StoRM">
+        <div class="card">
+          <p class="eyebrow">Checkpoint 4 · Main project</p>
           <h2>StoRM sports store</h2>
           <img src="snow/img/storm.webp" srcset="snow/img/storm-480.webp 480w, snow/img/storm.webp 960w" sizes="(min-width: 600px) 400px, 90vw" alt="StoRM store home page with a product carousel" loading="lazy" width="960" height="532" />
           <p>
@@ -157,7 +179,7 @@
 
       <section id="bizik" class="stop project" data-label="BiziK">
         <div class="card">
-          <p class="eyebrow">Checkpoint 4 · Main project</p>
+          <p class="eyebrow">Checkpoint 5 · Main project</p>
           <h2>BiziK business cards</h2>
           <img src="snow/img/bizik.webp" srcset="snow/img/bizik-480.webp 480w, snow/img/bizik.webp 960w" sizes="(min-width: 600px) 400px, 90vw" alt="BiziK home page with a sample digital business card" loading="lazy" width="960" height="533" />
           <p>
@@ -177,14 +199,14 @@
 
       <section id="arcade" class="stop" data-label="More">
         <div class="card wide">
-          <p class="eyebrow">Checkpoint 5 · Side runs</p>
+          <p class="eyebrow">Checkpoint 6 · Side runs</p>
           <h2>More projects you can open right now</h2>
-          <p><a href="cases/ai.html">Working with AI case study</a> · <a href="cases/imdb.html">TV Show Search case study</a> · <a href="cases/games.html">Games case study</a> · <a href="cases/index.html">All case studies</a></p>
+          <p><a href="cases/imdb.html">TV Show Search case study</a> · <a href="cases/games.html">Games case study</a> · <a href="cases/index.html">All case studies</a></p>
           <ul class="grid">
             <li><a href="https://blackjack-by-ivan-kuper.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/blackjack.webp" alt="" width="480" height="235" loading="lazy" /><b>Blackjack</b><span>Card game, plain JavaScript</span></a></li>
             <li><a href="https://imdb-by-ivan-kuper.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/imdb.webp" alt="" width="480" height="300" loading="lazy" /><b>TV Show Search</b><span>Live search with the TVmaze API</span></a></li>
             <li><a href="https://mardi-gras-by-ivan-kuper.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/mardi.webp" alt="" width="480" height="237" loading="lazy" /><b>Mardi Gras</b><span>Five-page event site with a contact form</span></a></li>
-            <li><a href="https://sushilovers.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/sushi-lovers.webp" alt="" width="480" height="236" loading="lazy" /><b>Sushi Lovers</b><span>Ordering site: React and Supabase</span></a></li>
+            <li><a href="cases/ai.html"><img src="cases/img/sushi-assistant-640.webp" alt="" width="640" height="400" loading="lazy" /><b>Working with AI</b><span>Case study: two Claude API features</span></a></li>
             <li><a href="https://snake-by-ivan-kuper.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/snake.webp" alt="" width="480" height="234" loading="lazy" /><b>Snake</b><span>Classic game</span></a></li>
             <li><a href="https://tictactoe-by-ivan-kuper.netlify.app/" target="_blank" rel="noopener"><img src="snow/img/tictactoe.webp" alt="" width="480" height="234" loading="lazy" /><b>Tic Tac Toe</b><span>Classic game</span></a></li>
           </ul>
