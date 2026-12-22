@@ -1021,6 +1021,7 @@ async function buildScene(THREE, renderer) {
   };
   const showTrick = (name) => {
     trickEl.textContent = name;
+    trickEl.style.setProperty("--shift", `${shiftAt(t)}px`);
     trickEl.classList.remove("show");
     void trickEl.offsetWidth;
     trickEl.classList.add("show");
@@ -1062,9 +1063,17 @@ async function buildScene(THREE, renderer) {
 
   // Scroll position -> distance down the run. Gates sit where their section is centered, kickers halfway between.
   let stopT = [];
+  let stopShift = [];
   const distAt = (t) => START + t * (END - START);
   const placeGates = () => {
     stopT = stops.map((s) => THREE.MathUtils.clamp((s.offsetTop + s.offsetHeight / 2 - innerHeight / 2) / maxScroll(), 0, 1));
+    // Pixels to slide the scene at each stop, so the rider and the gate sit beside the card and not behind it
+    stopShift = stops.map((s) => {
+      const c = s.querySelector(".card").getBoundingClientRect();
+      if (c.width > innerWidth * 0.7) return 0;
+      const free = c.left + c.right < innerWidth ? c.right + innerWidth - 100 : c.left; // 100: the altitude panel
+      return (free - innerWidth) / 2;
+    });
     const gd = stopT.map((t) => distAt(t) + 10);
     gates.forEach((g, i) => {
       const d = gd[i];
@@ -1088,6 +1097,12 @@ async function buildScene(THREE, renderer) {
       r.mesh.position.set(x, height(x, r.d), -r.d);
       r.mesh.rotation.y = -Math.atan2(pathX(r.d + RL) - x, RL); // aim at the far end, so the bar follows the run
     });
+  };
+
+  const shiftAt = (t) => {
+    const i = stopT.findIndex((s) => s >= t);
+    if (i <= 0) return stopShift.at(i) ?? 0;
+    return THREE.MathUtils.lerp(stopShift[i - 1], stopShift[i], THREE.MathUtils.smoothstep(t, stopT[i - 1], stopT[i]));
   };
 
   const resize = () => {
@@ -1393,6 +1408,7 @@ async function buildScene(THREE, renderer) {
     }
     camera.position.lerp(camTarget, Math.min(1, dt * 5));
     camera.lookAt(lookTarget);
+    camera.setViewOffset(innerWidth, innerHeight, -shiftAt(t), 0, innerWidth, innerHeight);
     // Banners fade out as the camera flies through a gate, instead of filling the screen
     for (const g of gates) {
       const gap = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y - 5.6, camera.position.z - g.position.z);
