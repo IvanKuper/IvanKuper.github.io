@@ -127,6 +127,14 @@ test.describe("classic site", () => {
     await expect.poll(visible).toBe(all);
   });
 
+  test("no filter button leads to an empty list", async ({ page }) => {
+    await page.goto("/classic.html");
+    const empty = await page.$$eval("#portfolio-flters [data-filter^='.']", (bs) =>
+      bs.filter((b) => !document.querySelector(".portfolio-item" + b.dataset.filter)).map((b) => b.textContent)
+    );
+    expect(empty).toEqual([]);
+  });
+
   test("contact form needs every field, then stays on the page and opens the mail app", async ({ page }) => {
     await page.goto("/classic.html");
     await page.locator("#contact").scrollIntoViewIfNeeded();
@@ -156,6 +164,14 @@ test.describe("classic site", () => {
       await page.goto("/classic.html");
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(wide).toBeLessThanOrEqual(1);
+    });
+
+    test("form text is 16px or more: under that an iPhone zooms the page in on every tap of a field", async ({ page }) => {
+      await page.goto("/classic.html");
+      const small = await page.$$eval("#contact-form input, #contact-form textarea", (els) =>
+        els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.id)
+      );
+      expect(small).toEqual([]);
     });
   });
 });
