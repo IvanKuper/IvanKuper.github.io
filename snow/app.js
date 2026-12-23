@@ -24,27 +24,44 @@ const io = new IntersectionObserver(
 stops.forEach((s) => io.observe(s));
 stops[0].querySelector(".card").classList.add("in");
 
-const maxScroll = () => Math.max(1, root.scrollHeight - innerHeight);
+// Page height is measured once per layout change: reading it on every frame made the browser lay the page out again each time
+let scrollMax = 1;
+const maxScroll = () => scrollMax;
 const progress = document.getElementById("progress");
 const onScroll = () => progress.style.setProperty("--p", Math.min(1, scrollY / maxScroll()));
-addEventListener("scroll", onScroll, { passive: true });
-onScroll();
+const cssProgress = CSS.supports("animation-timeline: scroll()"); // then style.css moves the bar, with no work on each scroll
+const measure = () => {
+  scrollMax = Math.max(1, root.scrollHeight - innerHeight);
+  if (!cssProgress) onScroll();
+};
+if (!cssProgress) addEventListener("scroll", onScroll, { passive: true });
+addEventListener("resize", measure);
+new ResizeObserver(measure).observe(document.body); // also runs once now, after the first layout
 
 // ---- 3D scene ----
 import("three")
   .then((THREE) => {
+    const canvas = document.getElementById("scene");
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("scene"), antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     } catch {
       return noWebgl();
     }
+    // The browser took the graphics memory back (common on weak phones): show the plain page, not an empty scene
+    canvas.addEventListener("webglcontextlost", noWebgl);
+    renderer.debug.checkShaderErrors = false; // asking for shader logs makes the page wait for the graphics driver
     return buildScene(THREE, renderer);
   })
   .catch(noWebgl);
 
 // Built in small steps with pauses in between, so the page stays responsive on phones while the mountain loads
-const pause = () => new Promise((r) => setTimeout(r));
+let sliceStart = performance.now();
+const breathe = async () => {
+  if (performance.now() - sliceStart < 8) return;
+  await new Promise((r) => setTimeout(r));
+  sliceStart = performance.now();
+};
 
 // Small GLSL hash, stable for large world coordinates (Dave Hoskins)
 const HASH = `float hash13(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
@@ -63,6 +80,7 @@ const WORLD_POS = `#include <begin_vertex>
   vWPos = (modelMatrix * wPos).xyz;`;
 
 async function buildScene(THREE, renderer) {
+  await breathe(); // starting the graphics context alone is a long step
   const RUN = 1400; // length of the run in world units
   const START = 40;
   const END = RUN - 80;
@@ -82,7 +100,9 @@ async function buildScene(THREE, renderer) {
   try {
     lite ||= localStorage.getItem("snow-lite") === "1";
   } catch {}
-  let maxDpr = lite ? 1.25 : 1.75;
+  // Quality steps: 0 has shadows, each later one draws fewer pixels
+  const DPR = [1.75, 1.25, 1, 0.75];
+  let quality = lite ? 1 : 0;
 
   // Deterministic random so the mountain looks the same on every visit.
   let seed = 7;
@@ -121,6 +141,49 @@ async function buildScene(THREE, renderer) {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.05;
   const casts = (...objs) => objs.forEach((o) => o.traverse((m) => (m.castShadow = true)));
+
+  // Joins the parts of a finished object into one mesh per kind of material, so a weak phone gets a few drawing orders
+  // instead of dozens. Plain flat parts share one material and keep their colours in the points.
+  // Parts inside `moving` stay apart, because they turn on their own.
+  const painted = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true });
+  const join = (root, moving = []) => {
+    root.updateWorldMatrix(true, true);
+    const toRoot = root.matrixWorld.clone().invert();
+    const kinds = new Map();
+    const collect = (o) => {
+      if (moving.includes(o)) return;
+      const own = o.material;
+      if (o.isMesh) {
+        const kind = own.isMeshStandardMaterial && own.flatShading && !own.vertexColors ? painted : own;
+        kinds.set(kind, [...(kinds.get(kind) || []), o]);
+      }
+      o.children.forEach(collect);
+    };
+    root.children.forEach(collect);
+    for (const [material, meshes] of kinds) {
+      const data = { position: [], normal: [], color: [] };
+      for (const o of meshes) {
+        const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(toRoot.clone().multiply(o.matrixWorld));
+        const count = g.attributes.position.count;
+        data.position.push(g.attributes.position.array);
+        data.normal.push(g.attributes.normal.array);
+        const tint = o.material.color;
+        data.color.push(g.attributes.color?.array ?? Float32Array.from({ length: count * 3 }, (_, i) => [tint.r, tint.g, tint.b][i % 3]));
+        o.removeFromParent();
+      }
+      const geo = new THREE.BufferGeometry();
+      for (const [name, lists] of Object.entries(data)) {
+        const all = new Float32Array(lists.reduce((n, l) => n + l.length, 0));
+        lists.reduce((at, l) => (all.set(l, at), at + l.length), 0);
+        geo.setAttribute(name, new THREE.BufferAttribute(all, 3));
+      }
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = !material.isMeshBasicMaterial && material.fog;
+      root.add(mesh);
+    }
+  };
+  const scenery = new THREE.Group(); // everything that never moves
+  scene.add(scenery);
 
   // Sky dome with a soft sun glow, follows the camera
   const sunDir = new THREE.Vector3(-0.5, 0.07, -1).normalize();
@@ -180,17 +243,21 @@ async function buildScene(THREE, renderer) {
     clouds.add(cloud);
   }
   scene.add(clouds);
+  await breathe();
 
   // Terrain: warm light on slopes facing the sun, cool blue in the shade
   const terrainGeo = new THREE.PlaneGeometry(340, RUN + 420, isSmall ? 90 : 150, isSmall ? 520 : 840);
+  await breathe();
   terrainGeo.rotateX(-Math.PI / 2);
   terrainGeo.translate(0, 0, -RUN / 2);
   const pos = terrainGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     pos.setY(i, height(x, -pos.getZ(i)));
+    if (i % 2000 === 0) await breathe();
   }
   terrainGeo.computeVertexNormals();
+  await breathe();
   const colors = new Float32Array(pos.count * 3);
   const snow = new THREE.Color(0xfffaf5);
   const shade = new THREE.Color(0xa3bce3);
@@ -199,6 +266,7 @@ async function buildScene(THREE, renderer) {
   for (let i = 0; i < pos.count; i++) {
     c.copy(shade).lerp(snow, Math.pow(normals.getY(i), 8));
     c.toArray(colors, i * 3);
+    if (i % 4000 === 0) await breathe();
   }
   terrainGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
@@ -224,12 +292,14 @@ async function buildScene(THREE, renderer) {
   terrain.receiveShadow = true;
   scene.add(terrain);
 
-  await pause();
+  await breathe();
 
   // Distant peaks: rock below, snow on top, faded into the haze like real distance
   const rock = new THREE.Color(0x6f86ad);
   const peakSnow = new THREE.Color(0xffffff);
   const peakMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, fog: false });
+  const range = new THREE.Group();
+  scene.add(range);
   const addPeak = (x, y, z, r, h, haze) => {
     const geo = new THREE.ConeGeometry(r, h, 6 + Math.floor(rand() * 4), 4);
     const p = geo.attributes.position;
@@ -250,13 +320,14 @@ async function buildScene(THREE, renderer) {
     const peak = new THREE.Mesh(geo, peakMat);
     peak.position.set(x, y + h / 2 - 40, z);
     peak.rotation.y = rand() * Math.PI;
-    scene.add(peak);
+    range.add(peak);
   };
   // Along both sides of the valley
   for (let i = 0; i < 16; i++) {
     const r = 160 + rand() * 220;
     const d = (i / 16) * (RUN + 600) + 200;
     addPeak((i % 2 ? 1 : -1) * (420 + rand() * 300), -d * SLOPE - 60, -d - 300, r, r * (0.85 + rand() * 0.6), 0.35);
+    await breathe();
   }
   // A big range straight ahead, at the far end of the valley
   for (let i = 0; i < 8; i++) {
@@ -264,6 +335,8 @@ async function buildScene(THREE, renderer) {
     const d = RUN + 650 + rand() * 450;
     addPeak(-760 + i * 220 + rand() * 80, -d * SLOPE - 40, -d, r, r * (1.1 + rand() * 0.6), 0.5);
   }
+
+  join(range);
 
   const lodgeD = END + 24;
   const lodgeX = pathX(lodgeD) + 13;
@@ -296,7 +369,7 @@ async function buildScene(THREE, renderer) {
     chalets.every((b) => Math.hypot(x - b.x, d - b.d) > 13 * b.s * r) &&
     !(d > 130 && d < 1320 && Math.abs(x - pathX(d) - LIFT_OFF) < 8 * r);
 
-  await pause();
+  await breathe();
 
   // Pines: two tiers of branches and a snow cap, each tree a slightly different green.
   // Each tier is hollowed like real fir branches, and snow lies on it above a ragged green fringe (tiers overlap, so the fringe is what shows).
@@ -347,6 +420,7 @@ async function buildScene(THREE, renderer) {
     const d = -120 + rand() * (RUN + 300);
     const side = rand() < 0.5 ? -1 : 1;
     const x = pathX(d) + side * (15 + Math.pow(rand(), 1.6) * 150);
+    if (i % 50 === 0) await breathe();
     if (!clear(x, d, 1)) continue;
     m.position.set(x, height(x, d) - 0.3, -d);
     m.rotation.y = rand() * Math.PI;
@@ -365,7 +439,7 @@ async function buildScene(THREE, renderer) {
     scene.add(mesh);
   }
 
-  await pause();
+  await breathe();
 
   // Stars to catch: fixed spots down the run, some off the line so you have to steer
   const STARS = 40;
@@ -384,7 +458,8 @@ async function buildScene(THREE, renderer) {
   scene.add(stars);
   document.getElementById("starsTotal").textContent = STARS;
 
-  // Checkpoint gates, one per page section
+  // Checkpoint gates, one per page section.
+  // forceSinglePass: a see-through two-sided material is otherwise drawn twice and set up again on every frame.
   const label = (text) => {
     const cv = document.createElement("canvas");
     cv.width = 512;
@@ -415,10 +490,12 @@ async function buildScene(THREE, renderer) {
     right.position.x = 7;
     const banner = new THREE.Mesh(
       new THREE.PlaneGeometry(13, 3.2),
-      new THREE.MeshBasicMaterial({ map: label(i === 0 ? "Start" : s.dataset.label), side: THREE.DoubleSide, toneMapped: false, transparent: true })
+      new THREE.MeshBasicMaterial({ map: label(i === 0 ? "Start" : s.dataset.label), side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, transparent: true })
     );
     banner.position.y = 5.6;
-    gate.add(left, right, banner);
+    gate.add(left, right);
+    join(gate);
+    gate.add(banner);
     gate.userData.banner = banner;
     casts(gate);
     scene.add(gate);
@@ -476,7 +553,7 @@ async function buildScene(THREE, renderer) {
       foot.position.set(0, -u * SLOPE - 0.05, -u);
       r.add(post, foot);
     }
-    casts(r);
+    join(r);
     scene.add(r);
     return { d: -1, ridden: 0, mesh: r, name: i % 2 ? "Boardslide" : "50-50", turn: i % 2 ? Math.PI / 2 : 0 };
   });
@@ -506,7 +583,7 @@ async function buildScene(THREE, renderer) {
   markers.castShadow = markerTops.castShadow = true;
   scene.add(markers, markerTops);
 
-  await pause();
+  await breathe();
 
   // Rocks poking out of the snow, each with a snow cap
   const ROCKS = isSmall ? 50 : 90;
@@ -543,6 +620,8 @@ async function buildScene(THREE, renderer) {
   rocks.castShadow = rockCaps.castShadow = true;
   scene.add(rocks, rockCaps);
 
+  await breathe();
+
   // Lodge at the bottom of the run, with warm windows and a chimney
   const lodge = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a3b, flatShading: true });
@@ -565,8 +644,7 @@ async function buildScene(THREE, renderer) {
   lodge.add(walls, roof, glow, side, chimney);
   lodge.position.set(lodgeX, height(lodgeX, lodgeD) - 0.5, -lodgeD);
   lodge.rotation.y = -0.6;
-  casts(lodge);
-  scene.add(lodge);
+  scenery.add(lodge);
   lodge.updateMatrixWorld();
   const smokeFrom = [lodge.localToWorld(new THREE.Vector3(-2.5, 11.2, -1))];
 
@@ -607,8 +685,7 @@ async function buildScene(THREE, renderer) {
     h.position.set(b.x, floor - 0.2, -b.d);
     h.rotation.y = b.r;
     h.scale.setScalar(b.s);
-    casts(h);
-    scene.add(h);
+    scenery.add(h);
     h.updateMatrixWorld();
     smokeFrom.push(h.localToWorld(new THREE.Vector3(2.6, 10.2, -1.2)));
   });
@@ -647,8 +724,9 @@ async function buildScene(THREE, renderer) {
   }
   snowman.position.set(smX, height(smX, smD) - 0.3, -smD);
   snowman.rotation.y = -2.1; // facing up the hill and toward the run
-  casts(snowman);
-  scene.add(snowman);
+  scenery.add(snowman);
+
+  await breathe();
 
   // Chairlift: towers, two cables and chairs gliding up one side and down the other
   const liftMat = new THREE.MeshStandardMaterial({ color: 0x4a5568, flatShading: true, metalness: 0.3, roughness: 0.6 });
@@ -667,8 +745,7 @@ async function buildScene(THREE, renderer) {
     g.add(new THREE.Mesh(towerGeo, liftMat), new THREE.Mesh(armGeo, liftMat));
     g.position.copy(tw);
     g.rotation.y = Math.atan2(-ac.z, ac.x); // arm across the lift
-    casts(g);
-    scene.add(g);
+    scenery.add(g);
     for (const s of [0, 1]) tops[s].push(tw.clone().addScaledVector(ac, s ? 2.9 : -2.9).setY(tw.y + TOWER_H - 0.1));
   });
   const cableMat = new THREE.LineBasicMaterial({ color: 0x2b2f36 });
@@ -682,9 +759,10 @@ async function buildScene(THREE, renderer) {
     st.add(house, wheel, roofSt);
     st.position.copy(towers[i]).setY(towers[i].y - 0.3);
     st.rotation.y = Math.atan2(-across[i].z, across[i].x);
-    casts(st);
-    scene.add(st);
+    scenery.add(st);
   }
+  await breathe();
+  join(scenery);
   const segLen = [];
   let liftLen = 0;
   for (let i = 0; i < TOWERS; i++) {
@@ -749,6 +827,8 @@ async function buildScene(THREE, renderer) {
   };
   moveChairs(0);
 
+  await breathe();
+
   // Rider: feet on the board; the middle group spins and flips for tricks
   const skin = mat(0xf1c8a6);
   const pants = mat(0x1d2b3a);
@@ -789,18 +869,23 @@ async function buildScene(THREE, renderer) {
     add(new THREE.CylinderGeometry(0.415, 0.415, 0.12, 14), mat(stripe), 0, 1.55, 0); // jacket stripe
     add(new THREE.BoxGeometry(0.28, 0.72, 0.56), mat(pack), -0.5, 1.72, 0); // backpack
     add(new THREE.CylinderGeometry(0.2, 0.25, 0.22, 10), deck, 0, 2.16, 0); // neck gaiter
-    const armL = add(limbGeo, coat, 0, 1.85, -0.75);
-    const armR = add(limbGeo, coat, 0, 1.85, 0.75);
-    armL.rotation.x = -1.2;
-    armR.rotation.x = 1.2;
-    add(glove, dark, 0, 0.58, 0, armL);
-    add(glove, dark, 0, 0.58, 0, armR);
+    const [armL, armR] = [-1, 1].map((sd) => {
+      const arm = new THREE.Group();
+      arm.position.set(0, 1.85, sd * 0.75);
+      arm.rotation.x = sd * 1.2;
+      add(limbGeo, coat, 0, 0, 0, arm);
+      add(glove, dark, 0, 0.58, 0, arm);
+      upper.add(arm);
+      join(arm);
+      return arm;
+    });
     add(new THREE.SphereGeometry(0.3, 12, 10), skin, 0, 2.45, 0);
     add(new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(hat), 0, 2.5, 0);
     add(new THREE.SphereGeometry(0.11, 8, 6), white, 0, 2.86, 0);
     add(new THREE.BoxGeometry(0.14, 0.16, 0.5), lens, 0.27, 2.47, 0); // goggles
     add(new THREE.TorusGeometry(0.315, 0.045, 6, 18).rotateX(Math.PI / 2), dark, 0, 2.47, 0); // goggle strap
-    casts(rider);
+    join(body, [upper]);
+    join(upper, [armL, armR]);
     return { rider, spinner, body, upper, armL, armR };
   };
   const { rider, spinner, body, upper, armL, armR } = makeRider({ board: ACCENT, jacket: 0x2a9d8f, stripe: 0xffd166, hat: 0xffd166, pack: 0x264653 });
@@ -814,6 +899,7 @@ async function buildScene(THREE, renderer) {
   scene.add(rider, shadow);
 
   // Other riders carving S-turns down both edges of the run, outside the gates, so the mountain feels alive
+  await breathe();
   const others = (isSmall || reduceMotion ? [] : [
     { board: 0x3a86ff, jacket: 0xe63946, stripe: 0xffffff, hat: 0x1d3557, pack: 0x1d3557 },
     { board: 0xffd166, jacket: 0x6a4c93, stripe: 0xffd166, hat: 0xef476f, pack: 0x2b2d42 },
@@ -838,6 +924,8 @@ async function buildScene(THREE, renderer) {
     }
   };
 
+  await breathe();
+
   // Carved track left in the snow behind the board
   const TRAIL = 160;
   const trailPts = [];
@@ -853,7 +941,7 @@ async function buildScene(THREE, renderer) {
   trailGeo.setDrawRange(0, 0);
   const trail = new THREE.Mesh(
     trailGeo,
-    new THREE.MeshBasicMaterial({ color: 0xb9cbe6, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xb9cbe6, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
   );
   trail.frustumCulled = false;
   scene.add(trail);
@@ -968,9 +1056,10 @@ async function buildScene(THREE, renderer) {
   let input = 0;
   let steer = 0;
   let off = 0;
+  const shortcut = (e) => e.ctrlKey || e.metaKey || e.altKey; // Ctrl+A, Alt+Left and friends belong to the browser
   const keyDir = { ArrowLeft: -1, ArrowRight: 1, a: -1, d: 1, A: -1, D: 1 };
   addEventListener("keydown", (e) => {
-    if (!keyDir[e.key] || e.target.closest?.("input, textarea")) return;
+    if (!keyDir[e.key] || shortcut(e) || e.target.closest?.("input, textarea")) return;
     input = keyDir[e.key];
     e.preventDefault();
   });
@@ -991,7 +1080,7 @@ async function buildScene(THREE, renderer) {
   // Jump: Space or W, or a tap / click on the snow (not on a card or a link)
   let jumpAsked = false;
   addEventListener("keydown", (e) => {
-    if (e.repeat || !(e.key === " " || e.key === "w" || e.key === "W")) return;
+    if (e.repeat || shortcut(e) || !(e.key === " " || e.key === "w" || e.key === "W")) return;
     if (e.target.closest?.("a, button, input, textarea, select")) return;
     jumpAsked = true;
     e.preventDefault();
@@ -1064,6 +1153,7 @@ async function buildScene(THREE, renderer) {
   // Scroll position -> distance down the run. Gates sit where their section is centered, kickers halfway between.
   let stopT = [];
   let stopShift = [];
+  let stopLift = [];
   const distAt = (t) => START + t * (END - START);
   const placeGates = () => {
     stopT = stops.map((s) => THREE.MathUtils.clamp((s.offsetTop + s.offsetHeight / 2 - innerHeight / 2) / maxScroll(), 0, 1));
@@ -1073,6 +1163,16 @@ async function buildScene(THREE, renderer) {
       if (c.width > innerWidth * 0.7) return 0;
       const free = c.left + c.right < innerWidth ? c.right + innerWidth - 100 : c.left; // 100: the altitude panel
       return (free - innerWidth) / 2;
+    });
+    // On phones the cards are as wide as the screen: move the scene up or down into the larger gap above or below the card
+    stopLift = stops.map((s, i) => {
+      const c = s.querySelector(".card").getBoundingClientRect();
+      if (c.width <= innerWidth * 0.7) return 0;
+      const top = c.top + scrollY - stopT[i] * maxScroll();
+      const above = top - 60; // 60: the top bar
+      const below = innerHeight - top - c.height;
+      if (Math.max(above, below) < 100) return 0;
+      return (above > below ? 60 + above / 2 : innerHeight - below / 2) - innerHeight / 2;
     });
     const gd = stopT.map((t) => distAt(t) + 10);
     gates.forEach((g, i) => {
@@ -1099,30 +1199,40 @@ async function buildScene(THREE, renderer) {
     });
   };
 
-  const shiftAt = (t) => {
+  const shiftAt = (t, by = stopShift) => {
     const i = stopT.findIndex((s) => s >= t);
-    if (i <= 0) return stopShift.at(i) ?? 0;
-    return THREE.MathUtils.lerp(stopShift[i - 1], stopShift[i], THREE.MathUtils.smoothstep(t, stopT[i - 1], stopT[i]));
+    if (i <= 0) return by.at(i) ?? 0;
+    return THREE.MathUtils.lerp(by[i - 1], by[i], THREE.MathUtils.smoothstep(t, stopT[i - 1], stopT[i]));
   };
 
+  let quiet = 0; // seconds with nothing moving (reduced motion only)
+  let width = 0;
+  let tall = 0;
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, maxDpr));
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
+    quiet = Math.min(quiet, 1.9);
+    placeGates();
+    // The canvas keeps its size while a phone hides its address bar, so scrolling does not rebuild the picture
+    const { clientWidth, clientHeight } = renderer.domElement;
+    const dpr = Math.min(devicePixelRatio, DPR[quality]);
+    if (clientWidth === width && clientHeight === tall && dpr === renderer.getPixelRatio()) return;
+    width = clientWidth;
+    tall = clientHeight;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(width, tall, false);
+    camera.aspect = width / tall;
     camera.fov = camera.aspect < 0.8 ? 68 : 55;
     camera.updateProjectionMatrix();
-    placeGates();
   };
   addEventListener("resize", resize);
   resize();
-  document.fonts?.ready.then(placeGates);
+  new ResizeObserver(resize).observe(document.body); // late fonts move the cards
 
-  // Too slow for shadows here? Drop them and the extra pixels, and remember it for the next visit.
-  let probe = lite ? -1 : 0;
+  // Too slow here? First drop the shadows, and remember that for the next visit; then draw fewer pixels.
+  let probe = 0;
   let probeTime = 0;
-  const goLite = () => {
-    lite = true;
-    maxDpr = 1.25;
+  let slowRuns = 0;
+  const stepDown = () => {
+    quality++;
     sun.castShadow = false;
     shadow.visible = true;
     resize();
@@ -1132,6 +1242,7 @@ async function buildScene(THREE, renderer) {
   };
 
   const altEl = document.getElementById("alt");
+  let shownAlt = -1;
   const point = (d, out, o = 0) => {
     const x = pathX(d) + o;
     return out.set(x, height(x, d), -d);
@@ -1214,20 +1325,54 @@ async function buildScene(THREE, renderer) {
   });
   const ease = (p) => p * p * (3 - 2 * p);
 
-  await renderer.compileAsync(scene, camera);
+  await breathe();
+  // Shaders and first uploads, a few objects at a time while the canvas is still invisible
+  const parts = scene.children.filter((o) => !o.isLight && o !== sun.target);
+  const compiled = [];
+  for (const o of parts) {
+    compiled.push(renderer.compileAsync(o, camera, scene));
+    await breathe();
+  }
+  await Promise.all(compiled);
+  const shown = parts.map((o) => o.visible);
+  for (const o of parts) o.visible = false;
+  for (const o of parts) {
+    o.visible = true;
+    renderer.render(scene, camera);
+    o.visible = false;
+    await breathe();
+  }
+  parts.forEach((o, i) => (o.visible = shown[i]));
+  let resting = false; // the rider stands still: no scrolling, steering or jump
+  let odd = false;
   renderer.setAnimationLoop(() => {
+    // Phones and slow computers draw every second frame while the rider rests, which halves the work and saves battery
+    if (resting && quality > 0 && !jumpAsked && !input && (odd = !odd)) return;
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.05);
-    if (probe >= 0 && raw < 0.25 && !document.hidden && ++probe > 30) {
+    // Every 90 frames: two slow runs in a row (under 40 frames a second) step the quality down
+    if (quality < DPR.length - 1 && !(resting && quality > 0) && raw < 0.25 && !document.hidden) {
       probeTime += raw;
-      if (probe === 150) {
-        if (probeTime / 120 > 1 / 40) goLite();
-        probe = -1;
+      if (++probe === 90) {
+        slowRuns = probeTime / 90 > 1 / 40 ? slowRuns + 1 : 0;
+        if (slowRuns === 2) {
+          slowRuns = 0;
+          stepDown();
+        }
+        probe = probeTime = 0;
       }
     }
-    const target = scrollY / maxScroll();
+    const target = Math.min(1, scrollY / maxScroll());
+    // With reduced motion a still page needs no new frames: two seconds after the last change the drawing stops
+    if (reduceMotion) {
+      const moving = target !== t || input || jumpAsked || airborne || squash > 0 || Math.abs(steer - off) > 0.001;
+      if (moving) quiet = 0;
+      else if (quiet > 2) return;
+      quiet += raw;
+    }
     t = reduceMotion ? target : t + (target - t) * Math.min(1, dt * 3.5);
     const d = distAt(t);
+    resting = Math.abs(target - t) < 0.0002 && !input && !airborne && Math.abs(steer - off) < 0.01;
 
     steer = THREE.MathUtils.clamp(steer + input * dt * 24, -11, 11);
     const carve = steer - off;
@@ -1408,7 +1553,7 @@ async function buildScene(THREE, renderer) {
     }
     camera.position.lerp(camTarget, Math.min(1, dt * 5));
     camera.lookAt(lookTarget);
-    camera.setViewOffset(innerWidth, innerHeight, -shiftAt(t), 0, innerWidth, innerHeight);
+    camera.setViewOffset(width, tall, -shiftAt(t), -shiftAt(t, stopLift), width, tall);
     // Banners fade out as the camera flies through a gate, instead of filling the screen
     for (const g of gates) {
       const gap = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y - 5.6, camera.position.z - g.position.z);
@@ -1432,7 +1577,8 @@ async function buildScene(THREE, renderer) {
       flakeGeo.attributes.position.needsUpdate = true;
     }
 
-    altEl.textContent = Math.round(2400 - t * 1650).toLocaleString("en-US");
+    const alt = Math.round(2400 - t * 1650);
+    if (alt !== shownAlt) altEl.textContent = (shownAlt = alt).toLocaleString("en-US");
     renderer.render(scene, camera);
     root.dataset.scene = "ready";
   });
