@@ -16,6 +16,7 @@ const FRAG = `varying vec3 vDir;
     if (uEnv > 0.5) {
       // For lighting only: the snow below sends light back up
       col = mix(col, uGround, smoothstep(0.02, -0.2, d.y));
+      col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.8); // shade on snow is blue, but not ink
       gl_FragColor = vec4(col, 1.0);
       return;
     }

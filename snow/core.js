@@ -80,15 +80,15 @@ export const groundNormal = (x, d, out, e = 0.7) =>
 // si / mi: strength of sunlight / moonlight. fog in 1/1000 per metre. exp: camera exposure.
 export const DUSK = 0.86;
 const KEYS = [
-  { t: 0, az: -34, el: 9, sun: [1, 0.7, 0.42], si: 8.5, zen: [0.13, 0.27, 0.58], hor: [0.95, 0.63, 0.42], fog: 1.5, exp: 0.6 },
-  { t: 0.17, az: -27, el: 19, sun: [1, 0.84, 0.62], si: 9, zen: [0.09, 0.25, 0.62], hor: [0.72, 0.7, 0.72], fog: 1.0, exp: 0.52 },
-  { t: 0.37, az: -8, el: 38, sun: [1, 0.95, 0.86], si: 9.5, zen: [0.06, 0.2, 0.6], hor: [0.48, 0.65, 0.9], fog: 0.75, exp: 0.46 },
-  { t: 0.55, az: 22, el: 20, sun: [1, 0.82, 0.58], si: 9, zen: [0.08, 0.2, 0.56], hor: [0.8, 0.66, 0.58], fog: 1.1, exp: 0.52 },
-  { t: 0.7, az: 34, el: 7, sun: [1, 0.55, 0.26], si: 8, zen: [0.13, 0.19, 0.5], hor: [1, 0.5, 0.28], fog: 1.7, exp: 0.66, lamp: 0.25 },
-  { t: 0.8, az: 40, el: 0.5, sun: [1, 0.42, 0.26], si: 3, zen: [0.09, 0.12, 0.36], hor: [0.78, 0.42, 0.34], fog: 1.6, exp: 0.95, lamp: 0.8, night: 0.25, glow: 0.8 },
-  { t: DUSK, az: 44, el: -5, sun: [1, 0.4, 0.3], si: 0, zen: [0.04, 0.07, 0.23], hor: [0.3, 0.24, 0.4], fog: 1.5, exp: 1.5, lamp: 1, night: 0.65, aur: 0.25, glow: 0.45 },
-  { t: 0.93, az: 48, el: -10, sun: [1, 0.4, 0.3], si: 0, mi: 1.1, zen: [0.018, 0.036, 0.14], hor: [0.09, 0.13, 0.31], fog: 1.7, exp: 2.1, lamp: 1, night: 1, aur: 0.8, glow: 0.2 },
-  { t: 1, az: 50, el: -14, sun: [1, 0.4, 0.3], si: 0, mi: 1.3, zen: [0.011, 0.026, 0.105], hor: [0.055, 0.095, 0.25], fog: 1.5, exp: 2.4, lamp: 1, night: 1, aur: 1, glow: 0.1 },
+  { t: 0, az: -9, el: 6.5, sun: [1, 0.7, 0.4], si: 10, zen: [0.11, 0.28, 0.68], hor: [1.15, 0.7, 0.34], fog: 0.85, exp: 0.56, glow: 1.2 },
+  { t: 0.17, az: -15, el: 17, sun: [1, 0.86, 0.66], si: 9.5, zen: [0.08, 0.24, 0.62], hor: [0.78, 0.74, 0.74], fog: 0.8, exp: 0.52 },
+  { t: 0.37, az: -8, el: 38, sun: [1, 0.96, 0.88], si: 9.5, zen: [0.05, 0.19, 0.6], hor: [0.46, 0.64, 0.92], fog: 0.6, exp: 0.46 },
+  { t: 0.55, az: 20, el: 20, sun: [1, 0.84, 0.6], si: 9, zen: [0.07, 0.2, 0.57], hor: [0.84, 0.68, 0.56], fog: 0.95, exp: 0.52 },
+  { t: 0.7, az: 30, el: 7, sun: [1, 0.56, 0.26], si: 9, zen: [0.12, 0.19, 0.5], hor: [1.1, 0.56, 0.28], fog: 1.3, exp: 0.66, lamp: 0.25, glow: 1.2 },
+  { t: 0.8, az: 38, el: 0.5, sun: [1, 0.4, 0.24], si: 3, zen: [0.09, 0.12, 0.38], hor: [0.85, 0.42, 0.34], fog: 1.4, exp: 0.95, lamp: 0.8, night: 0.25, glow: 0.8 },
+  { t: DUSK, az: 44, el: -5, sun: [1, 0.4, 0.3], si: 0, zen: [0.04, 0.07, 0.24], hor: [0.32, 0.24, 0.42], fog: 1.3, exp: 1.5, lamp: 1, night: 0.65, aur: 0.3, glow: 0.45 },
+  { t: 0.93, az: 48, el: -10, sun: [1, 0.4, 0.3], si: 0, mi: 1.1, zen: [0.018, 0.036, 0.14], hor: [0.09, 0.13, 0.31], fog: 1.5, exp: 2.1, lamp: 1, night: 1, aur: 0.8, glow: 0.2 },
+  { t: 1, az: 50, el: -14, sun: [1, 0.4, 0.3], si: 0, mi: 1.3, zen: [0.011, 0.026, 0.105], hor: [0.055, 0.095, 0.25], fog: 1.4, exp: 2.4, lamp: 1, night: 1, aur: 1, glow: 0.1 },
 ].map((k) => ({ mi: 0, glow: 1, night: 0, aur: 0, lamp: 0, ...k }));
 const NUM = ["az", "el", "si", "mi", "glow", "fog", "exp", "night", "aur", "lamp"];
 const COL = ["sun", "zen", "hor"];
@@ -106,11 +106,12 @@ export const moodAt = (t, m = {}) => {
   m.lightDir ||= new THREE.Vector3();
   m.lightCol ||= new THREE.Color();
   if (t <= DUSK) {
-    aim(m.az, Math.max(m.el, 3), m.lightDir);
+    // (a low sun lights the scene from a little higher than it stands, or every shadow would be a hundred metres long)
+    aim(m.az, Math.max(m.el, 12), m.lightDir);
     m.lightCol.copy(m.sun);
     m.lightI = m.si;
     m.lightAz = m.az;
-    m.lightEl = Math.max(m.el, 3);
+    m.lightEl = Math.max(m.el, 12);
   } else {
     aim((m.lightAz = -140), (m.lightEl = 38), m.lightDir);
     m.lightCol.setRGB(0.58, 0.75, 1);
@@ -128,6 +129,7 @@ export const U = {
   uFocus: { value: new THREE.Vector3() },
   uShadowR: { value: 0.01 },
   uLamp: { value: 0 },
+  uWave: { value: -1e9 }, // lamps up to this distance down the run are lit
   uBake: { value: null },
   uBakeBox: { value: new THREE.Vector4(0, 1, 0, 1) },
   uZenith: { value: new THREE.Color() },
@@ -148,7 +150,10 @@ export const SKY_GLSL = `
 uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunGlow;
 vec3 skyGrad(vec3 d) {
   float h = clamp(d.y, 0.0, 1.0);
-  vec3 c = mix(uHorizon, uZenith, pow(h, 0.5));
+  // Warm toward the sun, cool and a little violet on the far side: the horizon is never one flat colour
+  float toward = dot(d.xz, uSunDir.xz) / (length(d.xz) * length(uSunDir.xz) + 0.001) * 0.5 + 0.5;
+  vec3 hz = mix(mix(uHorizon, uZenith * 1.8, 0.55), uHorizon, toward * toward);
+  vec3 c = mix(hz, uZenith, pow(h, 0.4));
   float s = max(dot(d, uSunDir), 0.0);
   c += uSunGlow * (pow(s, 5.0) * 0.3 * (1.0 - h) + pow(s, 40.0) * 0.55 + pow(s, 420.0) * 2.0);
   return c;

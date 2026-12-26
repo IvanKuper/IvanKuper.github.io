@@ -19,20 +19,25 @@ export function makeFx(scene, { small }) {
     new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { ...light, uSunW: U.uSunW, uScale: scale },
-      vertexShader: `attribute vec3 aData; varying float vA; varying float vS; uniform vec3 uSunW; uniform float uScale;
+      // Powder in the air scatters light: a puff may only brighten what is behind it, it never looks like dust
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { ...light, uSunW: U.uSunW, uScale: scale, uTime: U.uTime },
+      vertexShader: `attribute vec3 aData; varying float vA; varying float vS; varying float vG; uniform vec3 uSunW; uniform float uScale; uniform float uTime;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           float age = 1.0 - aData.x / aData.y;
-          gl_PointSize = min(aData.z * (0.45 + age * 1.7) * uScale / -mv.z, 220.0);
+          vG = step(aData.z, 0.1); // small ones are single crystals that flash, big ones are soft powder
+          gl_PointSize = vG > 0.5 ? clamp(aData.z * uScale / -mv.z, 1.5, 4.0) : min(aData.z * (0.45 + age * 1.7) * uScale / -mv.z, 240.0);
           vA = (1.0 - age) * smoothstep(0.0, 0.1, age);
+          if (vG > 0.5) vA = (1.0 - age * age) * pow(0.5 + 0.5 * sin(uTime * 23.0 + position.x * 37.0 + position.y * 51.0), 4.0);
           vS = pow(max(dot(normalize(position - cameraPosition), uSunW), 0.0), 5.0);
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `varying float vA; varying float vS; uniform vec3 uCol; uniform vec3 uGlow;
+      fragmentShader: `varying float vA; varying float vS; varying float vG; uniform vec3 uCol; uniform vec3 uGlow;
         void main() {
           float r = length(gl_PointCoord - 0.5);
-          gl_FragColor = vec4(uCol + uGlow * vS, smoothstep(0.5, 0.08, r) * vA * 0.7);
+          float a = smoothstep(0.5, 0.08, r) * vA;
+          gl_FragColor = vG > 0.5 ? vec4((uCol + uGlow) * a * 2.5, 0.0) : vec4((uCol + uGlow * vS) * a * 0.62, a * 0.42);
         }`,
     })
   );
@@ -52,22 +57,26 @@ export function makeFx(scene, { small }) {
     for (let k = 0; k < count; k++) {
       const a = Math.random() * Math.PI * 2, sp = (1.5 + Math.random() * 3.5) * power;
       puff(p.x + Math.cos(a) * 0.3, p.y + 0.1, p.z + Math.sin(a) * 0.3, Math.cos(a) * sp, 1 + Math.random() * 2.6 * power, Math.sin(a) * sp, 0.5 + Math.random() * 0.5, 0.35 + Math.random() * 0.4);
+      if (k % 2) puff(p.x, p.y + 0.15, p.z, Math.cos(a) * sp * 1.5, 1.5 + Math.random() * 3.5 * power, Math.sin(a) * sp * 1.5, 0.6 + Math.random() * 0.6, 0.04 + Math.random() * 0.05);
     }
   };
   let owed = 0;
   // Thrown off the edge that bites: to the outside of the turn, up and a little forward
   const carve = (s, dt) => {
     if (!N || s.airborne) return;
-    const push = s.speed * (0.25 + Math.abs(s.edge) * 1.4 + s.skid * 2) * (s.rail ? 0.3 : 1) + (s.fall > 0 ? 30 : 0);
-    owed = Math.min(owed + push * dt * 2.2, 14);
+    // Off the groomed piste the snow is deep: the board throws twice as much, and it hangs in the air for longer
+    const deep = Math.min(1, Math.max(0, (Math.abs(s.off) - 10) / 2.5));
+    const push = s.speed * (0.25 + Math.abs(s.edge) * 1.5 + s.skid * 2 + deep * 0.9) * (s.rail ? 0.3 : 1) + (s.fall > 0 ? 30 : 0);
+    owed = Math.min(owed + push * dt * 3.2, 18);
     const hx = Math.sin(s.yaw), hz = -Math.cos(s.yaw);
-    const out = -Math.sign(s.edge || 1) * (1.2 + Math.abs(s.edge) * 3.2);
+    const out = -Math.sign(s.edge || 1) * (1.2 + Math.abs(s.edge) * 3.4);
     while (owed >= 1) {
       owed--;
-      const along = rnd(1.3);
-      puff(s.pos.x + hx * along + rnd(0.2), s.pos.y + 0.05, s.pos.z + hz * along + rnd(0.2),
-        -hz * out + hx * s.speed * 0.35 + rnd(1.6), 0.6 + Math.random() * (1.2 + Math.abs(s.edge) * 2.4 + s.skid * 2), hx * out + hz * s.speed * 0.35 + rnd(1.6),
-        0.35 + Math.random() * 0.5, 0.22 + Math.random() * 0.3 + Math.abs(s.edge) * 0.2);
+      const along = rnd(1.3), up = 0.6 + Math.random() * (1.2 + Math.abs(s.edge) * 2.6 + s.skid * 2 + deep * 1.6);
+      const vx = -hz * out + hx * s.speed * 0.35, vz = hx * out + hz * s.speed * 0.35;
+      puff(s.pos.x + hx * along + rnd(0.2), s.pos.y + 0.05, s.pos.z + hz * along + rnd(0.2), vx + rnd(1.6), up, vz + rnd(1.6),
+        (0.35 + Math.random() * 0.5) * (1 + deep * 0.5), 0.22 + Math.random() * 0.3 + Math.abs(s.edge) * 0.22 + deep * 0.2);
+      if (owed % 2 < 1) puff(s.pos.x + hx * along, s.pos.y + 0.1, s.pos.z + hz * along, vx * 1.3 + rnd(3), up * 1.5 + 0.5, vz * 1.3 + rnd(3), 0.5 + Math.random() * 0.6, 0.04 + Math.random() * 0.05);
     }
   };
 
@@ -78,6 +87,7 @@ export function makeFx(scene, { small }) {
   const tK = new Float32Array(T * 2);
   const tV = new Float32Array(T * 2);
   const tT = new Float32Array(T * 2);
+  const tL = new Float32Array(T * 2);
   const idx = [];
   for (let i = 0; i < T; i++) {
     tV.set([-1, 1], i * 2);
@@ -89,6 +99,7 @@ export function makeFx(scene, { small }) {
   trailGeo.setAttribute("aK", new THREE.BufferAttribute(tK, 1));
   trailGeo.setAttribute("aV", new THREE.BufferAttribute(tV, 1));
   trailGeo.setAttribute("aT", new THREE.BufferAttribute(tT, 1));
+  trailGeo.setAttribute("aL", new THREE.BufferAttribute(tL, 1));
   trailGeo.setIndex(idx);
   trailGeo.setDrawRange(0, 0);
   const trail = new THREE.Mesh(
@@ -100,14 +111,19 @@ export function makeFx(scene, { small }) {
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: light,
-      vertexShader: `attribute float aK; attribute float aV; attribute float aT; varying float vV; varying float vA;
-        void main() { vV = aV; vA = aK * smoothstep(0.0, 0.3, aT); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying float vV; varying float vA; uniform vec3 uDeep; uniform vec3 uRim;
+      vertexShader: `attribute float aK; attribute float aV; attribute float aT; attribute float aL; varying float vV; varying float vA; varying float vL;
+        void main() { vV = aV; vL = aL; vA = aK * smoothstep(0.0, 0.3, aT); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying float vV; varying float vA; varying float vL; uniform vec3 uDeep; uniform vec3 uRim;
         void main() {
+          // Across the groove: a pressed floor in shade, two walls (one faces the light and shines, one stays blue), a soft edge
           float e = abs(vV);
-          float groove = smoothstep(0.95, 0.35, e);
-          gl_FragColor = vec4(mix(uRim, uDeep, groove), vA * (1.0 - smoothstep(0.8, 1.0, e)) * mix(0.3, 0.5, groove));
+          float wall = smoothstep(0.3, 0.72, e) * (1.0 - smoothstep(0.8, 1.0, e));
+          float sunny = clamp(0.5 + vV * vL * 2.2, 0.0, 1.0);
+          float a = vA * (1.0 - smoothstep(0.84, 1.0, e));
+          float cover = a * mix(0.34, 0.72, wall * (1.0 - sunny));
+          gl_FragColor = vec4(mix(uDeep, uRim, wall * sunny) * cover + uRim * wall * sunny * a * 0.45, cover);
         }`,
     })
   );
@@ -124,8 +140,10 @@ export function makeFx(scene, { small }) {
       const o = (base + i) * 6;
       tPos.set([p.x - dz * p.w, height(p.x - dz * p.w, -(p.z + dx * p.w)) + 0.035, p.z + dx * p.w, p.x + dz * p.w, height(p.x + dz * p.w, -(p.z - dx * p.w)) + 0.035, p.z - dx * p.w], o);
       tK.fill(p.k, (base + i) * 2, (base + i) * 2 + 2);
+      const sun = U.uSunW.value, sl = Math.hypot(sun.x, sun.z) || 1;
+      tL.fill(-(sun.x * dz - sun.z * dx) / sl, (base + i) * 2, (base + i) * 2 + 2);
     }
-    trailGeo.attributes.position.needsUpdate = trailGeo.attributes.aK.needsUpdate = true;
+    trailGeo.attributes.position.needsUpdate = trailGeo.attributes.aK.needsUpdate = trailGeo.attributes.aL.needsUpdate = true;
     trailGeo.setDrawRange(base * 6, Math.max(0, n - 1) * 6);
   };
   let far = -1e9;
@@ -137,11 +155,13 @@ export function makeFx(scene, { small }) {
     if (last && Math.hypot(s.pos.x - last.x, s.pos.z - last.z) < 0.4) return;
     const onSnow = !s.airborne && !s.rail && s.air < 0.05;
     const bite = Math.min(1, Math.abs(s.edge) * 1.3 + s.skid);
-    pts.push({ x: s.pos.x, z: s.pos.z, w: 0.13 - bite * 0.06 + s.skid * 0.25, k: onSnow ? 0.5 + bite * 0.5 : 0 });
+    const deep = Math.min(1, Math.max(0, (Math.abs(s.off) - 10) / 2.5));
+    pts.push({ x: s.pos.x, z: s.pos.z, w: 0.14 - bite * 0.05 + s.skid * 0.25 + deep * 0.07, k: onSnow ? Math.min(1, 0.55 + bite * 0.45 + deep * 0.3) : 0 });
     if (pts.length > T) pts.shift();
     // The whole ribbon moves one place along, then the newest points are written
     tPos.copyWithin(0, 6);
     tK.copyWithin(0, 2);
+    tL.copyWithin(0, 2);
     writeTrail();
   };
 
@@ -172,9 +192,10 @@ export function makeFx(scene, { small }) {
           vec3 w = cameraPosition + mod(p - cameraPosition, B) - B * 0.5;
           vec4 mv = viewMatrix * vec4(w, 1.0);
           float dist = -mv.z;
-          gl_PointSize = max((0.035 + aSeed * 0.05) * uScale / dist, 1.0);
-          float twinkle = 0.55 + 0.45 * sin(uTime * (2.0 + aSeed * 5.0) + aSeed * 60.0);
-          vA = smoothstep(1.5, 5.0, dist) * (1.0 - smoothstep(22.0, 35.0, dist)) * twinkle;
+          // Diamond dust: specks, never blobs. Close to the lens they stay small and fade away.
+          gl_PointSize = clamp((0.022 + aSeed * 0.03) * uScale / dist, 1.0, 2.0 + uScale * 0.0035);
+          float twinkle = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (2.0 + aSeed * 5.0) + aSeed * 60.0), 3.0);
+          vA = smoothstep(2.5, 7.0, dist) * (1.0 - smoothstep(22.0, 35.0, dist)) * twinkle;
           vS = pow(max(dot(normalize(w - cameraPosition), uSunW), 0.0), 3.0);
           gl_Position = projectionMatrix * mv;
         }`,
@@ -193,10 +214,11 @@ export function makeFx(scene, { small }) {
     setScale: (px) => (scale.value = px),
     // m: the mood of the hour. Spray and track take their colours from the light on the snow.
     light(m) {
-      const direct = (m.lightI * 0.26 * Math.max(m.lightDir.y, 0.15)) / 0.5;
-      light.uDeep.value.copy(m.zen).lerp(m.hor, 0.35).multiplyScalar(0.62);
-      light.uRim.value.copy(m.lightCol).multiplyScalar(direct * 0.75).add(light.uDeep.value);
-      light.uCol.value.copy(m.lightCol).multiplyScalar(direct * 0.6).add(light.uDeep.value).multiplyScalar(1.05);
+      // Snow in the shade takes the colour of the sky; snow in the light adds the sun (or the moon) to it
+      const direct = (m.lightI * Math.max(m.lightDir.y + 0.2, 0.25)) / Math.PI;
+      light.uDeep.value.copy(m.zen).lerp(m.hor, 0.4).multiplyScalar(0.6);
+      light.uRim.value.copy(m.lightCol).multiplyScalar(direct * 0.9).add(light.uDeep.value);
+      light.uCol.value.copy(light.uRim.value);
       light.uGlow.value.copy(m.lightCol).multiplyScalar(m.lightI * 0.3);
     },
     update(dt) {

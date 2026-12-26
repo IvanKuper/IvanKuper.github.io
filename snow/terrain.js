@@ -122,8 +122,11 @@ export async function makeTerrain(scene, { small }) {
     vhead: "attribute float aSide; varying float vSide;\n",
     vert: "vSide = aSide;\n",
     head: `varying float vSide; uniform sampler2D uBake; uniform vec4 uBakeBox; uniform vec3 uFocus; uniform float uShadowR;
-      uniform vec3 uSunW; uniform vec3 uSparkCol; uniform float uLamp;
-      #define RELIEF(p) (vnoise2((p) * vec2(0.14, 1.1)) * mid * 0.12 + vnoise2((p) * 3.7) * fine * 0.055)
+      uniform vec3 uSunW; uniform vec3 uSparkCol; uniform float uLamp; uniform float uWave;
+      // Relief too small for the mesh: soft wind drifts a few metres across, ripples in untouched snow, grain
+      float relief(vec2 p, float mid, float fine, float wild) {
+        return vnoise2(p * 0.23) * 0.15 * mid + vnoise2(p * vec2(1.1, 2.6) + 3.7) * 0.02 * fine * wild + vnoise2(p * 8.0) * 0.007 * fine;
+      }
     `,
     frag: `
       vec3 wN = normalize(vWN);
@@ -131,13 +134,15 @@ export async function makeTerrain(scene, { small }) {
       float cd = length(cameraPosition - vWPos);
       // Bare rock where the mountain is too steep to hold snow
       float rock = 1.0 - smoothstep(0.6, 0.7, wN.y + (vnoise2(q * 0.02) - 0.5) * 0.2 + (vnoise2(q * 0.21) - 0.5) * 0.1);
-      // Relief too small for the mesh: long wind ripples, fine grain, and corduroy lines on the groomed piste
-      float fine = 1.0 - smoothstep(6.0, 45.0, cd);
-      float mid = 1.0 - smoothstep(60.0, 260.0, cd);
-      float r0 = RELIEF(q);
-      vec2 grad = (vec2(RELIEF(q + vec2(0.1, 0.0)), RELIEF(q + vec2(0.0, 0.1))) - r0) / 0.1;
-      float piste = (1.0 - smoothstep(10.5, 13.5, abs(vSide))) * (1.0 - smoothstep(3.0, 16.0, cd));
-      grad.x += cos(vSide * 46.0) * 0.045 * piste;
+      if (abs(vSide - 500.0) < 1.0) rock = 0.0; // a ramp is shaped snow, however steep
+      float fine = 1.0 - smoothstep(8.0, 50.0, cd);
+      float mid = 1.0 - smoothstep(80.0, 300.0, cd);
+      float groomed = 1.0 - smoothstep(10.5, 13.5, abs(vSide));
+      float r0 = relief(q, mid, fine, 1.0 - groomed * 0.85);
+      vec2 grad = (vec2(relief(q + vec2(0.07, 0.0), mid, fine, 1.0 - groomed * 0.85), relief(q + vec2(0.0, 0.07), mid, fine, 1.0 - groomed * 0.85)) - r0) / 0.07;
+      // Corduroy of the groomed piste: fine lines along the run, gone before they could shimmer
+      float cw = vSide * 46.0;
+      grad.x += cos(cw) * 0.05 * groomed * (1.0 - smoothstep(0.5, 1.9, fwidth(cw))) * (1.0 - smoothstep(20.0, 60.0, cd));
       wN = normalize(wN + vec3(-grad.x, 0.0, -grad.y) * (1.0 - rock));
       normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
       vec3 rockCol = mix(vec3(0.1, 0.095, 0.1), vec3(0.24, 0.21, 0.2), vnoise2(q * 0.09 + vWPos.y * 0.05));
@@ -149,23 +154,31 @@ export async function makeTerrain(scene, { small }) {
       roughnessFactor = mix(0.86, 0.97, rock);
     `,
     final: `
-      // Sparkle: ice crystals that face halfway between the eye and the light flash, and which ones flash changes as you move
+      // Sparkle: every crystal has its own facet and flashes when the light bounces off it into the eye, so the glitter
+      // gathers on a path toward the sun and changes as you move. Cells grow with distance: a flash is always a few pixels.
       float lit = smoothstep(0.05, 0.4, dot(reflectedLight.directDiffuse, vec3(0.333))) * (1.0 - rock);
-      vec3 hv = normalize(normalize(cameraPosition - vWPos) + uSunW);
+      vec3 vdir = normalize(cameraPosition - vWPos);
+      vec3 hv = normalize(vdir + uSunW);
+      vec3 hl = normalize(vdir + vec3(0.0, 1.0, 0.0));
+      float lod = log2(max(cd, 1.5));
+      float l0 = floor(lod);
+      float lf = lod - l0;
       float spark = 0.0;
+      float sparkL = 0.0;
       for (int i = 0; i < 2; i++) {
-        float sc = i == 0 ? 30.0 : 9.0;
-        vec2 g2 = vWPos.xz * sc;
-        vec2 cell = floor(g2);
-        // one round crystal somewhere inside each cell, never smaller than a pixel
-        vec2 fr = fract(g2) - 0.5 - (vec2(hash12(cell + 1.3), hash12(cell + 8.1)) - 0.5) * 0.6;
-        float dotr = max(0.16, fwidth(g2.x) * 0.75);
-        vec3 facet = normalize(wN * 1.4 + vec3(hash12(cell + 3.1) - 0.5, 0.0, hash12(cell + 7.7) - 0.5));
-        float reach = i == 0 ? 1.0 - smoothstep(4.0, 16.0, cd) : (1.0 - smoothstep(12.0, 60.0, cd)) * 0.7;
-        spark += step(0.8, hash12(cell)) * smoothstep(dotr, dotr * 0.4, length(fr)) * pow(max(dot(facet, hv), 0.0), 60.0) * reach * (0.16 * 0.16) / (dotr * dotr);
+        float lv = l0 + float(i);
+        vec2 g2 = vWPos.xz * (52.0 / exp2(lv));
+        vec2 cell = floor(g2) + lv * 17.0;
+        vec2 fr = fract(g2) - 0.5 - (vec2(hash12(cell + 1.3), hash12(cell + 8.1)) - 0.5) * 0.7;
+        vec3 facet = normalize(wN + (vec3(hash12(cell + 3.1), hash12(cell + 5.9), hash12(cell + 7.7)) - 0.5) * 0.85);
+        float dotm = step(0.35, hash12(cell)) * smoothstep(0.13, 0.04, length(fr)) * (i == 0 ? 1.0 - lf : lf);
+        spark += dotm * pow(max(dot(facet, hv), 0.0), 70.0);
+        sparkL += dotm * pow(max(dot(facet, hl), 0.0), 50.0);
       }
-      outgoingLight += uSparkCol * spark * lit;
-      outgoingLight += vec3(1.0, 0.6, 0.28) * bk.g * uLamp * (1.0 - rock);
+      float reach = 1.0 - smoothstep(70.0, 200.0, cd);
+      float path = 0.3 + 0.7 * pow(max(dot(wN, hv), 0.0), 8.0);
+      outgoingLight += uSparkCol * lit * reach * (spark * path * 7.0 + 0.012 * pow(1.0 - max(dot(wN, vdir), 0.0), 3.0));
+      outgoingLight += vec3(1.0, 0.6, 0.28) * bk.g * max(uLamp, 0.35) * smoothstep(uWave + 8.0, uWave - 8.0, -vWPos.z) * (1.0 - rock) * (1.0 + sparkL * reach * 9.0);
     `,
   });
   const near = new THREE.Mesh(nearGeo, material);

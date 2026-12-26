@@ -10,7 +10,17 @@ export const KW = 3.4; // half width
 export const LIP = 1.55; // height of the lip
 export const RL = 11; // rail: length
 export const RH = 0.55; // height of the bar
+export const KBACK = 4.6; // the snow falls away behind the lip over this many metres
+export const KSH = 3.6; // and rounds off to the sides
+export const HERO = 4; // the fifth ramp of the run is the big one
 export const lipLift = (u) => LIP * (u / KL) ** 2;
+// Height of a ramp u metres past its foot and w metres from its middle line: a curve up to the lip, round shoulders, a soft back
+export const kickLift = (u, w) => {
+  const aw = Math.abs(w);
+  if (u <= 0 || u >= KL + KBACK || aw >= KW + KSH) return 0;
+  const along = u <= KL ? (u / KL) ** 2 : 0.5 + 0.5 * Math.cos((Math.PI * (u - KL)) / KBACK);
+  return LIP * along * (aw <= KW ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (aw - KW)) / KSH));
+};
 const GRAVITY = 13;
 const TAU = Math.PI * 2;
 const WAVE = TAU / 58; // one S-turn every 58 metres
@@ -20,6 +30,7 @@ const pathDD = (d) => -0.003168 * Math.sin(d * 0.012) - 0.008649 * Math.sin(d * 
 const BIG = reduceMotion
   ? [{ name: "Straight air" }]
   : [{ name: "Backflip", flip: -1 }, { name: "Backside 360", spin: -1 }, { name: "Method grab", grab: 1, kind: 1 }, { name: "Cork 720", spin: 2, cork: 1 }, { name: "Frontflip", flip: 1 }, { name: "Indy 360", spin: 1, grab: 1 }];
+const HERO_TRICK = reduceMotion ? { name: "Big air" } : { name: "Backflip Indy", flip: -1, grab: 1, kind: 0 };
 const SMALL = reduceMotion ? [{ name: "Ollie" }] : [{ name: "Ollie" }, { name: "Nose grab", grab: 1, kind: 2 }, { name: "Shifty", shifty: 1 }];
 const GRABS = ["Indy", "Method", "Nose grab"];
 
@@ -31,12 +42,14 @@ export function makeRide(world, t0) {
   const s = {
     mode: "tour", tt: t0, d: distAt(t0), x: pathX(distAt(t0)), off: 0, vo: 0, vd: 0, speed: 0, th: 0, turn: 0, auto: reduceMotion ? 0 : 1,
     air: 0, vy: 0, airborne: false, airT: 0, airDur: 1, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0, kind: 0,
-    trick: null, rail: null, slide: 0, squash: 0, fall: 0, stop: 1, skid: 0, edge: 0, edgeT: 0, yaw: 0, yawT: 0, ramp: 0, tuck: 0,
+    trick: null, rail: null, hero: false, pump: 0, slide: 0, squash: 0, fall: 0, stop: 1, skid: 0, edge: 0, edgeT: 0, yaw: 0, yawT: 0, ramp: 0, tuck: 0,
     pos: new THREE.Vector3(), quat: new THREE.Quaternion(), ground: new THREE.Quaternion(), resting: false,
     pose: { crouch: 0.2, edge: 0, lean: 0, turn: 0, air: 0, grab: 0, kind: 0, tuck: 0, sit: 0, rest: 1, time: 0 },
     run, events,
   };
-  let steerT = 0, manual = 0, bigN = 0, smallN = 0, gateN = 0, time = 0, lastT = t0;
+  let steerT = 0, manual = 0, bigN = 0, smallN = 0, gateN = 0, time = 0, lastT = t0, lockUp = false, lockDown = false, charge = 0, lastSide = 0;
+  // On the big ramp the air is slow at the top of the arc: a long moment to hang there
+  const pull = (vy, hero) => GRAVITY * (hero ? 1 - 0.62 * Math.exp(-((vy / 4) ** 2)) : 1);
 
   const award = (name, points) => {
     run.tricks++;
@@ -54,11 +67,14 @@ export function makeRide(world, t0) {
     run.pot = run.mult = run.timer = 0;
   };
   // big: true = off a ramp, false = a hop on the snow, null = a plain drop with no trick
-  const launch = (v, from, big) => {
-    Object.assign(s, { airborne: true, air: from, vy: v, airT: 0, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0 });
-    s.airDur = (v + Math.sqrt(v * v + 2 * GRAVITY * from)) / GRAVITY;
-    s.trick = s.mode === "free" || big === null ? null : big ? BIG[bigN++ % BIG.length] : SMALL[smallN++ % SMALL.length];
-    if (big !== null) emit("launch", { big });
+  const launch = (v, from, big, hero = false) => {
+    Object.assign(s, { airborne: true, air: from, vy: v, airT: 0, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0, hero });
+    s.airDur = 0;
+    for (let y = from, vy = v; y > 0 || vy > 0; s.airDur += 0.01) (vy -= pull(vy, hero) * 0.01), (y += vy * 0.01);
+    s.trick = s.mode === "free" || big === null ? null : hero ? HERO_TRICK : big ? BIG[bigN++ % BIG.length] : SMALL[smallN++ % SMALL.length];
+    // Keys held on the way up the ramp (tuck, brake) do not start a flip: only a fresh press in the air does
+    lockUp = lockDown = true;
+    if (big !== null) emit("launch", { big, hero });
   };
   const land = (lift, onRail) => {
     s.airborne = false;
@@ -93,7 +109,8 @@ export function makeRide(world, t0) {
     }
     s.grab = 0;
     s.trick = null;
-    emit("land", { power, rail: !!onRail, clean });
+    emit("land", { power, rail: !!onRail, clean, hero: s.hero });
+    s.hero = false;
   };
 
   // How close a ramp or a rail is ahead, 0..1, and where across the run it stands: the rider lines up for it by himself
@@ -152,12 +169,21 @@ export function makeRide(world, t0) {
       const hx = Math.sin(s.th), hd = Math.cos(s.th);
       const slope = (height(s.x + hx * 1.5, s.d + hd * 1.5) - height(s.x - hx * 1.5, s.d - hd * 1.5)) / 3;
       const pull = (-15.5 * slope) / Math.sqrt(1 + slope * slope); // a little more than real gravity: a short run should still feel like flying
-      const drag = (inp.up ? 0.0062 : 0.009) * v * v + 0.25 + Math.abs(s.turn) * v * 0.04 + smooth(Math.abs(s.off), 11, 14) * v * 0.5;
+      const drag = (inp.up ? 0.0062 : 0.009) * v * v + 0.25 + Math.abs(s.turn) * v * 0.04 + smooth(Math.abs(s.off), 11, 14) * v * 0.2; // deep snow beside the piste slows the board, but it is there to be ridden
       s.speed = Math.max(0, v + (pull - drag - (inp.down ? 7.5 : 0) - (s.fall > 0 ? 4 : 0)) * dt);
       if (!inp.down && s.speed < 6) s.speed = Math.min(6, s.speed + 4 * dt); // a gentle push: the run always goes on
       s.edgeT = clamp((s.turn * v) / 9.5, -1, 1);
       s.tuck = damp(s.tuck, inp.up && !inp.down && v > 6 ? 1 : 0, 6, dt);
       s.skid = damp(s.skid, inp.down && v > 1.5 ? 1 : 0, 7, dt);
+      // Pumping: a turn held on its edge loads the board like a spring, and changing edge lets it go as a push forward
+      const sideNow = Math.abs(s.edge) > 0.3 ? Math.sign(s.edge) : 0;
+      if (sideNow && !inp.down && s.fall <= 0) charge = Math.min(1, charge + Math.abs(s.edge) * dt * 1.4);
+      if (sideNow && lastSide && sideNow !== lastSide) {
+        if (charge > 0.3) (s.speed += charge * 1.5), (s.pump = charge), emit("pump", { power: charge });
+        charge = 0;
+      }
+      if (sideNow) lastSide = sideNow;
+      else charge = Math.max(0, charge - dt * 0.5);
     }
     s.x += Math.sin(s.th) * s.speed * dt;
     s.d = Math.min(s.d + Math.cos(s.th) * s.speed * dt, END);
@@ -178,8 +204,8 @@ export function makeRide(world, t0) {
 
   const liftAt = (x, d) => {
     for (const k of world.kicks) {
-      const u = d - k.d;
-      if (k.d >= 0 && u >= 0 && u <= KL && Math.abs(x - pathX(d) - k.o) <= KW) return lipLift(u);
+      if (k.d < 0 || d < k.d || d > k.d + (KL + KBACK) * k.s) continue;
+      return kickLift((d - k.d) / k.s, (x - pathX(d) - k.o) / k.s) * k.s;
     }
     return 0;
   };
@@ -203,10 +229,13 @@ export function makeRide(world, t0) {
     let lift = 0, hop = 0, onRail = null;
     s.ramp = 0;
     for (const k of world.kicks) {
-      if (k.d < 0 || Math.abs(off - k.o) > KW) continue;
-      const u = d - k.d;
-      if (u >= 0 && u <= KL) (lift = lipLift(u)), (s.ramp = u / KL);
-      if (!s.airborne && prevD < k.d + KL && d >= k.d + KL && s.fall <= 0) launch(isFree ? clamp(s.speed * 0.3 + (inp.jumpHeld ? 1.6 : 0), 4.6, 10.5) : 7.4, LIP, true);
+      if (k.d < 0) continue;
+      const u = (d - k.d) / k.s, w = (off - k.o) / k.s, lip = k.d + KL * k.s, big = k.s > 1;
+      lift = Math.max(lift, kickLift(u, w) * k.s);
+      if (u >= 0 && u <= KL && Math.abs(w) <= KW) s.ramp = u / KL;
+      // (a page flung past by the menu or the scroll bar does not send the rider into the air: he would still be flying at the next card)
+      if (!s.airborne && prevD < lip && d >= lip && Math.abs(w) <= KW + 0.5 && s.fall <= 0 && (isFree || Math.abs(s.vd) < 42))
+        launch(isFree ? clamp(s.speed * 0.3 + (inp.jumpHeld ? 1.6 : 0), 4.6, 10.5) * (big ? 1.3 : 1) : big ? 11 : 7.4, kickLift(KL, w) * k.s, true, big);
     }
     // Rails: lined up with the bar, the rider hops on by himself and slides it to the end
     for (const r of world.rails) {
@@ -226,11 +255,13 @@ export function makeRide(world, t0) {
     if (inp.jump && !s.airborne && s.fall <= 0) launch(isFree ? 5.4 : 5.8, Math.max(lift, hop), false);
     if (s.airborne) {
       s.airT += dt;
-      s.vy -= GRAVITY * dt;
+      s.vy -= pull(s.vy, s.hero) * dt;
       s.air += s.vy * dt;
       if (isFree) {
         if (s.airT > 0.08) {
-          const flipIn = (inp.up ? 1 : 0) - (inp.down ? 1 : 0);
+          lockUp &&= inp.up;
+          lockDown &&= inp.down;
+          const flipIn = (inp.up && !lockUp ? 1 : 0) - (inp.down && !lockDown ? 1 : 0);
           s.spinV = damp(s.spinV, -inp.steer * 6.2, 6, dt);
           s.flipV = damp(s.flipV, flipIn * 6.6, 6, dt);
           s.spin += s.spinV * dt;
@@ -238,7 +269,7 @@ export function makeRide(world, t0) {
           // Hands off the keys: the board levels out toward the nearest clean landing
           if (!inp.steer) s.spin = damp(s.spin, Math.round(s.spin / Math.PI) * Math.PI, 3, dt);
           if (!flipIn) s.flip = damp(s.flip, Math.round(s.flip / TAU) * TAU, 3, dt);
-          if (inp.grab && s.grabbed === 0) s.kind = inp.up ? 2 : inp.steer || inp.down ? 1 : 0;
+          if (inp.grab && s.grabbed === 0) s.kind = inp.up && !lockUp ? 2 : inp.steer || (inp.down && !lockDown) ? 1 : 0;
           if (inp.grab) s.grabbed += dt;
           s.grab = damp(s.grab, inp.grab ? 1 : 0, 12, dt);
         }
@@ -295,6 +326,7 @@ export function makeRide(world, t0) {
     s.stop = reduceMotion ? 1 : damp(s.stop, still ? 1 : 0, still ? 3 : 6.5, dt);
     if (!isFree) s.skid = 0;
     s.squash = Math.max(0, s.squash - dt * 2.4);
+    s.pump = Math.max(0, s.pump - dt * 3);
     s.slide = damp(s.slide, s.rail ? s.rail.turn : 0, 12, dt);
     const side = s.edge >= 0 ? 1 : -1;
     s.edge = damp(s.edge, s.edgeT * (s.airborne || s.rail ? 0.25 : 1) * (1 - s.stop) + s.stop * 0.36 + s.skid * 0.45 * side, 7, dt);
@@ -326,7 +358,7 @@ export function makeRide(world, t0) {
     p.turn = clamp(isFree ? s.turn * 0.8 : s.edgeT * 1.2, -1, 1);
     p.sit = s.fall > 0 ? Math.sin(Math.PI * clamp(1 - s.fall / 1.25, 0, 1)) ** 0.6 : 0;
     p.lean = s.ramp > 0 ? -0.5 : s.airborne ? 0 : clamp(s.speed / 40, 0, 0.4);
-    p.crouch = Math.max(s.squash, s.ramp > 0 ? 0.3 + s.ramp * 0.45 : 0, s.grab * 0.75, s.rail ? 0.35 : 0, s.tuck * 0.8, s.skid * 0.5, 0.1 + Math.abs(s.edge) * 0.42 * (1 - s.stop), s.airborne && !s.grab ? 0.25 : 0);
+    p.crouch = Math.max(s.squash, s.ramp > 0 ? 0.3 + s.ramp * 0.45 : 0, s.grab * 0.75, s.rail ? 0.35 : 0, s.tuck * 0.8, s.skid * 0.5, 0.1 + Math.abs(s.edge) * 0.42 * (1 - s.stop) - s.pump * 0.12, s.airborne ? 0.12 + 0.5 * Math.sin(Math.PI * Math.min(1, s.airT / Math.max(s.airDur, 0.3))) ** 1.5 : 0);
     lastT = s.tt;
   };
 
@@ -358,5 +390,5 @@ export function makeRide(world, t0) {
     gateN = 0;
     first = true;
   };
-  return { s, update, setMode, jumpTo, bank };
+  return { s, update, setMode, jumpTo, bank, surface };
 }

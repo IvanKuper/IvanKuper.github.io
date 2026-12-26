@@ -2,8 +2,8 @@
 // stars, slalom flags, piste markers and the lamps of the lower run.
 // Gates, ramps, rails and flags stand where the page layout puts each section, so they move when the window changes.
 import * as THREE from "three";
-import { START, END, ACCENT, pathX, pathDX, height, makeRand, makeBatch, snowy, distAt, reduceMotion, U } from "./core.js";
-import { KL, KW, LIP, RL, RH, lipLift } from "./ride.js";
+import { START, END, ACCENT, pathX, pathDX, height, makeRand, makeBatch, snowy, distAt, reduceMotion, U, patch } from "./core.js";
+import { KL, KW, LIP, RL, RH, KBACK, KSH, HERO, kickLift } from "./ride.js";
 
 export const STARS = 40;
 
@@ -50,13 +50,13 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
   const gates = stops.map((sec, i) => {
     const gate = new THREE.Group();
     const b = makeBatch();
-    for (const x of [-5.2, 5.2]) b.add(box, wood, { at: [x, 2.3, 0], scale: [0.3, 6.2, 0.3], color: 0x7a5538 }).add(box, wood, { at: [x, -0.2, 0], scale: [0.7, 0.5, 0.7], color: 0x4a3526 });
-    b.add(box, wood, { at: [0, 5.25, 0], scale: [11.4, 0.32, 0.36], color: 0x7a5538 });
-    for (const x of [-4.5, 4.5]) b.add(box, wood, { at: [x, 4.65, 0], rot: [0, 0, x > 0 ? 0.78 : -0.78], scale: [0.18, 1.7, 0.18], color: 0x5c402c });
+    for (const x of [-5.2, 5.2]) b.add(box, wood, { at: [x, 2.8, 0], scale: [0.3, 7.2, 0.3], color: 0x7a5538 }).add(box, wood, { at: [x, -0.2, 0], scale: [0.7, 0.5, 0.7], color: 0x4a3526 });
+    b.add(box, wood, { at: [0, 6.25, 0], scale: [11.4, 0.32, 0.36], color: 0x7a5538 });
+    for (const x of [-4.5, 4.5]) b.add(box, wood, { at: [x, 5.65, 0], rot: [0, 0, x > 0 ? 0.78 : -0.78], scale: [0.18, 1.7, 0.18], color: 0x5c402c });
     b.build(gate);
     const banner = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 1.5), sign(label(i === 0 ? "Start" : sec.dataset.label), { side: THREE.DoubleSide, transparent: true }));
-    banner.position.y = 4.15;
-    banner.castShadow = true;
+    banner.position.y = 5.15;
+    banner.castShadow = false; // only the timber throws a shadow: a low sun would lay the banner across the whole piste
     gate.add(banner);
     gate.userData.banner = banner;
     // The place of this project: its own screenshot on a board in the snow, its title on a plank under it
@@ -84,24 +84,24 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
     return gate;
   });
 
-  // ---- Ramps: packed snow with a painted lip and two small flags ----
-  const kv = [];
-  const quad = (a, b, c, d) => kv.push(...a, ...b, ...c, ...a, ...c, ...d);
-  const P = (u, w, top) => [w, top ? lipLift(u) : -1.4, -u];
-  const SEG = 14;
-  for (let i = 0; i < SEG; i++) {
-    const u0 = (i / SEG) * KL, u1 = ((i + 1) / SEG) * KL;
-    quad(P(u0, -KW, 1), P(u0, KW, 1), P(u1, KW, 1), P(u1, -KW, 1));
-    quad(P(u0, -KW, 0), P(u0, -KW, 1), P(u1, -KW, 1), P(u1, -KW, 0));
-    quad(P(u0, KW, 1), P(u0, KW, 0), P(u1, KW, 0), P(u1, KW, 1));
-  }
-  quad(P(KL, -KW, 1), P(KL, KW, 1), P(KL, KW, 0), P(KL, -KW, 0));
+  // ---- Ramps: shaped from packed snow (a curve up to the lip, round shoulders, a soft back), a painted lip, two flags ----
+  const KU = 30, KV = 26, kp = [], ki = [];
+  for (let j = 0; j <= KU; j++)
+    for (let i = 0; i <= KV; i++) {
+      const u = -0.6 + (j / KU) * (KL + KBACK + 1.2), w = ((i / KV) * 2 - 1) * (KW + KSH + 0.6), h = kickLift(u, w);
+      kp.push(w, h > 0.002 ? h : -0.5, -u); // the rim is buried, so the ramp grows out of the piste
+      if (j < KU && i < KV) {
+        const a = j * (KV + 1) + i, c = a + KV + 1;
+        ki.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
   const kickGeo = new THREE.BufferGeometry();
-  kickGeo.setAttribute("position", new THREE.Float32BufferAttribute(kv, 3));
+  kickGeo.setAttribute("position", new THREE.Float32BufferAttribute(kp, 3));
+  kickGeo.setIndex(ki);
   kickGeo.computeVertexNormals();
-  kickGeo.setAttribute("aSide", new THREE.BufferAttribute(new Float32Array(kv.length / 3).fill(999), 1));
+  kickGeo.setAttribute("aSide", new THREE.BufferAttribute(new Float32Array(kp.length / 3).fill(500), 1)); // 500: shaped snow, never rock
   const kickMat = snow; // the same snow as the mountain
-  const kicks = stops.slice(1).map(() => {
+  const kicks = stops.slice(1).map((_, i) => {
     const k = new THREE.Group();
     const ramp = new THREE.Mesh(kickGeo, kickMat);
     ramp.receiveShadow = ramp.castShadow = true;
@@ -111,7 +111,8 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
     b.build(k);
     k.rotation.order = "YXZ";
     scene.add(k);
-    return { d: -1, o: 0, mesh: k };
+    k.scale.setScalar(i === HERO ? 1.6 : 1);
+    return { d: -1, o: 0, s: k.scale.x, mesh: k };
   });
 
   // ---- Rails: a steel bar on posts ----
@@ -165,7 +166,10 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
       still.add(tube, paint, { at: [x, y + 0.95, -d], scale: [0.035, 2.1, 0.035], color: sd > 0 ? 0xff6a2a : 0x2f6fd6 });
       still.add(tube, paint, { at: [x, y + 1.85, -d], scale: [0.045, 0.3, 0.045], color: 0x12181f });
     }
-  const lampGlow = new THREE.MeshStandardMaterial({ color: 0x2a2018, emissive: 0xffb056, emissiveIntensity: 0, vertexColors: true });
+  // A lamp is lit once the wave of switching-on has passed it (see game.js)
+  const lampGlow = patch(new THREE.MeshStandardMaterial({ color: 0x2a2018, emissive: 0xffb056, emissiveIntensity: 0, vertexColors: true }), "lamp", {
+    uniforms: U, head: "uniform float uWave;\n", frag: "totalEmissiveRadiance *= smoothstep(uWave + 2.0, uWave - 2.0, -vWPos.z);",
+  });
   const lampAt = [];
   let n = 0;
   for (let d = distAt(0.5); d < END + 70; d += 38, n++) {
@@ -179,6 +183,21 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
     lampAt.push(new THREE.Vector3(x - sd * 0.95, y + 4.4, -d));
   }
   still.build(scene, { receive: false });
+  // A soft ball of light around every lamp that is on
+  const haloScale = { value: 600 };
+  const halo = new THREE.Points(
+    new THREE.BufferGeometry().setFromPoints(lampAt),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uWave: U.uWave, uScale: haloScale, uPow: { value: 0 } },
+      vertexShader: `uniform float uWave; uniform float uScale; varying float vOn;
+        void main() { vOn = smoothstep(uWave + 2.0, uWave - 2.0, -position.z); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(3.6 * uScale / -mv.z, 140.0); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying float vOn; uniform float uPow;
+        void main() { float a = pow(max(1.0 - length(gl_PointCoord - 0.5) * 2.0, 0.0), 2.6); gl_FragColor = vec4(vec3(1.0, 0.6, 0.24) * a * vOn * uPow, 1.0); }`,
+    })
+  );
+  halo.frustumCulled = false;
+  scene.add(halo);
 
   const m = new THREE.Object3D();
   const col = new THREE.Color();
@@ -202,9 +221,9 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
       }
     });
     kicks.forEach((k, i) => {
-      k.d = gd[i + 1] - gd[i] > 60 ? (gd[i] + gd[i + 1]) / 2 - KL / 2 : -1;
+      k.d = gd[i + 1] - gd[i] > 60 ? (gd[i] + gd[i + 1]) / 2 - (KL * k.s) / 2 : -1;
       k.mesh.visible = k.d >= 0;
-      if (k.d >= 0) aim(k.mesh, pathX(k.d), k.d, KL);
+      if (k.d >= 0) aim(k.mesh, pathX(k.d), k.d, KL * k.s);
     });
     rails.forEach((r, i) => {
       r.d = gd[i + 1] - gd[i] > 90 ? gd[i] + (gd[i + 1] - gd[i]) * 0.25 : -1;
@@ -236,21 +255,22 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
       const x = pathX(stars.d[i]) + stars.o[i];
       m.position.set(x, height(x, stars.d[i]) + 1.15 + (reduceMotion ? 0 : Math.sin(time * 2.4 + i) * 0.12), -stars.d[i]);
       m.rotation.set(0, reduceMotion ? 0.5 : time * 1.6 + i, 0);
-      m.scale.setScalar(stars.got[i] || m.position.distanceToSquared(camera.position) < 14 ? 0 : 1); // not in the lens
+      m.scale.setScalar(stars.got[i] ? 0 : 0.8 * Math.min(1, Math.max(0, (m.position.distanceTo(camera.position) - 4) / 5))); // shrinks away before it reaches the lens
       m.updateMatrix();
       starMesh.setMatrixAt(i, m.matrix);
     }
     starMesh.instanceMatrix.needsUpdate = true;
     starMat.emissiveIntensity = 1.3 + lamp * 1.6;
-    lampGlow.emissiveIntensity = lamp * lamp * 16;
-    for (const s of signs) s.emissiveIntensity = 0.22 + lamp * 0.4;
+    lampGlow.emissiveIntensity = Math.max(lamp, 0.5) ** 2 * 40;
+    halo.material.uniforms.uPow.value = 0.5 + lamp * 0.9;
+    for (const s of signs) s.emissiveIntensity = 0.34 + lamp * 0.3;
     // Banners fade out as the camera flies through a gate, instead of filling the screen
     for (const g of gates) {
-      const gap = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y - 4.15, camera.position.z - g.position.z);
+      const gap = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y - 5.15, camera.position.z - g.position.z);
       const b = g.userData.banner;
-      b.material.opacity = Math.min(1, Math.max(0, (gap - 4) / 4));
-      b.visible = gap > 4;
+      b.material.opacity = Math.min(1, Math.max(0, (gap - 6.5) / 5));
+      b.visible = gap > 6.5;
     }
   };
-  return { world: { kicks, rails, stars, flags, gates: [] }, gates, layout, update, lampAt };
+  return { world: { kicks, rails, stars, flags, gates: [] }, gates, layout, update, lampAt, setScale: (px) => (haloScale.value = px) };
 }

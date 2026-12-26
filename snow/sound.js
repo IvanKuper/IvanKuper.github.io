@@ -119,7 +119,7 @@ export function makeSound() {
     },
     update(s, time, mood) {
       night = mood.night;
-      set(warm.frequency, 1200 - night * 500, 1);
+      set(warm.frequency, (1200 - night * 500) * (s.airborne && s.airT > 0.25 ? 0.4 : 1), s.airborne ? 0.25 : 0.12); // in the air the music holds its breath
       const v = Math.min(s.speed / 24, 1.2);
       set(wind.gain.gain, 0.035 + v * 0.11 + (s.airborne ? 0.05 : 0) + Math.sin(time * 0.37) * 0.012);
       set(wind.filter.frequency, 340 + v * 620);
@@ -144,7 +144,9 @@ export function makeSound() {
       else if (e.type === "checkpoint") bell([66, 73], 0.16, 0.12);
       else if (e.type === "finish") bell([62, 66, 69, 74, 78], 0.14, 0.12);
       else if (e.type === "fall") burst(700, 0.4, 0.6);
-      else if (e.type === "launch") burst(1800, 0.12, 0.25, "bandpass");
+      else if (e.type === "launch") burst(e.hero ? 900 : 1800, e.hero ? 0.22 : 0.12, e.hero ? 0.7 : 0.25, "bandpass");
+      else if (e.type === "pump") burst(2600, 0.05 + e.power * 0.07, 0.22, "bandpass"); // the swish of an edge change
+      else if (e.type === "lamp") bell([NOTES[e.i % NOTES.length] + 12], 0, 0.03); // each lamp that comes on rings once, climbing
     },
   };
 }

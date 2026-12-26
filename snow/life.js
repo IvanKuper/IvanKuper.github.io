@@ -41,7 +41,9 @@ export async function makeLife(scene, { small, bake, smokeFrom }) {
   for (const line of tops) scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(line), new THREE.LineBasicMaterial({ color: 0x1c2026 })));
   for (const i of [0, TOWERS]) {
     const tw = towers[i], ry = Math.atan2(-across[i].z, across[i].x);
-    b.add(box, flat, { at: [tw.x, tw.y + 2.2, tw.z], rot: [0, ry, 0], scale: [9, 5, 7], color: 0x39495a });
+    b.add(box, flat, { at: [tw.x, tw.y + 2.2, tw.z], rot: [0, ry, 0], scale: [9, 5, 7], color: 0x6b4a33 });
+    b.add(box, flat, { at: [tw.x, tw.y + 0.5, tw.z], rot: [0, ry, 0], scale: [9.3, 1.6, 7.3], color: 0x4e5058 });
+    b.add(box, flat, { at: [tw.x, tw.y + 3.3, tw.z], rot: [0, ry, 0], scale: [9.1, 0.9, 7.1], color: 0x3a281c });
     b.add(box, flat, { at: [tw.x, tw.y + 4.95, tw.z], rot: [0, ry, 0], scale: [10, 0.7, 8], color: 0xf2f5fa });
     b.add(tube, steel, { at: [tw.x, tw.y + TOWER_H - 0.1, tw.z], scale: [2.9, 0.35, 2.9] });
     bake.shadow(tw.x, -tw.z, 6, 10, 0.5);
@@ -198,6 +200,37 @@ export async function makeLife(scene, { small, bake, smokeFrom }) {
   };
   moveSmoke(0);
 
+  // ---- Hot-air balloons far out over the valley: they drift in the morning light and give the distance a scale ----
+  const gores = 12, rows = 9, bp = [], bc = [];
+  const shape = (k) => [7.2 * Math.sin(Math.PI * Math.min(1, 0.12 + k * 0.88)) ** 0.8 * (k < 0.5 ? 0.35 + 1.3 * k : 1), 17 * k]; // radius and height of the envelope
+  const balloon = (c1, c2) => {
+    bp.length = bc.length = 0;
+    for (let g = 0; g < gores; g++)
+      for (let r = 0; r < rows; r++) {
+        const col = c.setHex(g % 2 ? c1 : c2).toArray();
+        const pt = (gg, rr) => { const [rad, y] = shape(rr / rows); const a = (gg / gores) * Math.PI * 2; return [Math.cos(a) * rad, y, Math.sin(a) * rad]; };
+        for (const [gg, rr] of [[g, r], [g, r + 1], [g + 1, r], [g + 1, r], [g, r + 1], [g + 1, r + 1]]) bp.push(...pt(gg, rr)), bc.push(...col);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(bp, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(bc, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, flat);
+    const basket = new THREE.Mesh(box, dark);
+    basket.scale.set(1.5, 1.3, 1.5);
+    basket.position.y = -3.2;
+    mesh.add(basket);
+    scene.add(mesh);
+    return mesh;
+  };
+  const balloons = [[520, -150, 100, 0xff5a36, 0xf6efe6], [780, 200, 150, 0x18a08f, 0xf6efe6], [1080, -70, 215, 0xffc23a, 0xd63c5e], [1330, 270, 130, 0x3d6f8f, 0xffd166], [1700, -330, 270, 0xf6efe6, 0xff5a36], [2150, 130, 340, 0x8a52cc, 0xffd166]]
+    .slice(0, small ? 4 : 6)
+    .map(([d, o, up, c1, c2], i) => ({ mesh: balloon(c1, c2), x: pathX(Math.min(d, 1700)) + o, y: height(pathX(Math.min(d, 1700)), d) + up, z: -d, i }));
+  const moveBalloons = (time) => {
+    for (const bl of balloons) bl.mesh.position.set(bl.x + Math.sin(time * 0.05 + bl.i * 2) * 9, bl.y + Math.sin(time * 0.17 + bl.i) * 2.5, bl.z), (bl.mesh.rotation.y = time * 0.03 + bl.i);
+  };
+  moveBalloons(0);
+
   // ---- Other riders carving down both edges of the run ----
   const looks = [
     { board: "#3a86ff", stripe: "#ffffff", jacket: 0xc8323e, pants: 0x1d2a3a, helmet: 0x1d3557, lens: 0x7fd4ff },
@@ -235,6 +268,7 @@ export async function makeLife(scene, { small, bake, smokeFrom }) {
       moveChairs(time);
       moveSmoke(time);
       moveBirds(time, s.d);
+      moveBalloons(time);
       moveOthers(time, dt);
       for (const dr of deer) {
         const near = Math.abs(dr.d - s.d) < 70;

@@ -9,6 +9,7 @@ import { U, SKY_GLSL } from "./core.js";
 export const TIERS = [
   { dpr: 2, pixels: 2.1e6, msaa: 4, aux: true, dof: true, blur: true, bloom: 4, shadow: 4096 },
   { dpr: 1.5, pixels: 1.6e6, msaa: 4, aux: true, dof: false, blur: false, bloom: 4, shadow: 2048 },
+  { dpr: 1.25, pixels: 1.2e6, msaa: 2, aux: false, dof: false, blur: false, bloom: 3, shadow: 1024 }, // phones start here: real shadows, small
   { dpr: 1.25, pixels: 1.2e6, msaa: 2, aux: false, dof: false, blur: false, bloom: 3, shadow: 0 },
   { dpr: 1, pixels: 0.7e6, msaa: 0, aux: false, dof: false, blur: false, bloom: 0, shadow: 0 },
 ];
@@ -182,11 +183,17 @@ THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fra
     float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2832;
     vec2 rx = vec2( cos( turn ), sin( turn ) ) * shadowRadius / shadowMapSize;
     vec2 ry = vec2( - rx.y, rx.x );
+    // Under a low sun one step up the shadow map is many steps along the ground: the pattern is squeezed that way, so long shadows keep clean edges
+    #if NUM_DIR_LIGHTS > 0
+      vec2 sq = vec2( 1.0, clamp( dot( directionalLights[ 0 ].direction, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), 0.2, 1.0 ) );
+    #else
+      vec2 sq = vec2( 1.0 );
+    #endif
     shadow = ( texture2DCompare( shadowMap, shadowCoord.xy, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy + rx * 0.9 + ry * 0.2, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy - rx * 0.75 + ry * 0.55, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy + rx * 0.2 - ry * 0.95, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy - rx * 0.35 - ry * 0.5, shadowCoord.z ) ) * 0.2;
+      texture2DCompare( shadowMap, shadowCoord.xy + ( rx * 0.9 + ry * 0.2 ) * sq, shadowCoord.z ) +
+      texture2DCompare( shadowMap, shadowCoord.xy + ( ry * 0.55 - rx * 0.75 ) * sq, shadowCoord.z ) +
+      texture2DCompare( shadowMap, shadowCoord.xy + ( rx * 0.2 - ry * 0.95 ) * sq, shadowCoord.z ) +
+      texture2DCompare( shadowMap, shadowCoord.xy - ( rx * 0.35 + ry * 0.5 ) * sq, shadowCoord.z ) ) * 0.2;
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`
 );
 

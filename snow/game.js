@@ -78,7 +78,7 @@ export async function start({ stops, maxScroll, noWebgl }) {
   await breathe();
 
   // ---- Page layout -> the run. Gates sit where their section is centred on the screen. ----
-  let stopT = [], stopShift = [], stopLift = [];
+  let stopT = [], stopShift = [], stopLift = [], spans = null, barH = 60, vh = innerHeight, gapY = 0;
   const world = props.world;
   const relayout = () => {
     const bar = document.querySelector(".topbar").offsetHeight;
@@ -88,14 +88,32 @@ export async function start({ stops, maxScroll, noWebgl }) {
     stopShift = boxes.map((c) => (c.width > innerWidth * 0.7 ? 0 : ((c.left + c.right < innerWidth ? c.right + innerWidth - 100 : c.left) - innerWidth) / 2)); // 100: the altitude panel
     // On phones the cards are as wide as the screen: move the picture into the larger gap above or below the card
     stopLift = boxes.map((c, i) => {
-      if (c.width <= innerWidth * 0.7) return 0;
+      if (c.width <= innerWidth * 0.7) return innerHeight * 0.1; // card beside the rider: he stands low in the frame, the peaks get the top
       const top = c.top + scrollY - stopT[i] * maxScroll();
       const above = top - bar, below = innerHeight - top - c.height;
       if (Math.max(above, below) < 100) return 0;
-      return (above > below ? bar + above / 2 : innerHeight - below / 2) - innerHeight / 2;
+      return (above > below ? bar + above * 0.56 : innerHeight - below * 0.5) - innerHeight / 2;
     });
+    // Phones (cards as wide as the screen): where every card begins and ends on the page, to find the free strip while scrolling
+    spans = boxes.some((c) => c.width > innerWidth * 0.7) ? boxes.map((c) => [c.top + scrollY, c.bottom + scrollY]) : null;
+    barH = bar;
+    vh = innerHeight;
     // The project board stands on the side the card leaves free
     world.gates = props.layout(stopT, boxes.map((c, i) => (c.width > innerWidth * 0.7 ? (i % 2 ? 1 : -1) : c.left + c.right < innerWidth ? 1 : -1)));
+  };
+  // Phones: the middle of the tallest strip the cards leave free right now, in pixels from the middle of the screen
+  const freeY = (rest) => {
+    let a = barH, best = 0, mid = 0;
+    for (const [t, b] of spans) {
+      const top = t - scrollY, bot = b - scrollY;
+      if (bot < a) continue;
+      if (top >= vh) break;
+      if (top - a > best) (best = top - a), (mid = (a + top) / 2);
+      a = Math.max(a, bot);
+    }
+    if (vh - a > best) (best = vh - a), (mid = (a + vh) / 2);
+    // a strip too thin for a rider, or a screen with no card on it: the rider takes his usual place
+    return lerp(rest, mid - vh / 2, smooth(best, 80, 130) * (1 - smooth(best, vh * 0.55, vh * 0.8)));
   };
   const shiftAt = (t, by = stopShift) => {
     const i = stopT.findIndex((s) => s >= t);
@@ -185,9 +203,19 @@ export async function start({ stops, maxScroll, noWebgl }) {
       el.parentElement.classList.add("pop");
     }
   };
+  let trickUntil = 0;
+  const placeTrick = () => {
+    trickEl.style.left = `${clamp(riderPx[0], 110, innerWidth - 110).toFixed(1)}px`;
+    trickEl.style.top = `${Math.max(barH + 34, riderPx[1] - riderPx[2]).toFixed(1)}px`;
+  };
   const showTrick = (name) => {
+    // The name travels over the rider's head; in the tour a name that would land on a card is simply not shown
+    const x = clamp(riderPx[0], 110, innerWidth - 110), y = Math.max(barH + 34, riderPx[1] - riderPx[2]);
     trickEl.textContent = name;
-    trickEl.style.setProperty("--shift", `${shiftAt(s.tt)}px`);
+    const half = trickEl.offsetWidth / 2 + 8;
+    if (s.mode !== "free" && [-half, 0, half].some((dx) => document.elementsFromPoint(x + dx, y).some((el) => el.closest?.(".card")))) return trickEl.classList.remove("show");
+    trickUntil = performance.now() + 1500;
+    placeTrick();
     trickEl.classList.remove("show");
     void trickEl.offsetWidth;
     trickEl.classList.add("show");
@@ -225,7 +253,10 @@ export async function start({ stops, maxScroll, noWebgl }) {
   const [camGoal, camPos, lookGoal, look, v3] = Array.from({ length: 5 }, () => new THREE.Vector3());
   const rayCol = new THREE.Color();
   const view = { exposure: 1, fog: [0, 0, 0], sun: [0, 0, 0], rayCol, dof: [0, 1, 0], shutter: 0, rider: [0.5, 0.5, 0.1], bloom: 0.5, seed: 0 };
-  let first = true, time = 0, frames = 0, fov = 55, lastSpeed = 0, shiftK = 1;
+  let first = true, time = 0, frames = 0, fov = 55, lastSpeed = 0, shiftK = 1, seenX = 0, seenY = 0;
+  let heroK = 0, shake = 0, wave = -1e9, lampN = 0;
+  const lampD = props.lampAt.map((p) => -p.z);
+  const riderPx = [0, 0, 150]; // where the rider is on the screen, for the trick names
 
   const SYNC = /[?&]sync/.test(location.search);
   const pixel = new Uint8Array(4);
@@ -244,8 +275,11 @@ export async function start({ stops, maxScroll, noWebgl }) {
       if (e.type === "star") showStars(), showHaul();
       else if (e.type === "trick") showHaul();
       else if (e.type === "land") {
-        fx.burst(s.pos, e.rail ? 6 : Math.round(10 + e.power * 30), 0.5 + e.power);
+        fx.burst(s.pos, e.rail ? 6 : Math.round(10 + e.power * 30) * (e.hero ? 2 : 1), (0.5 + e.power) * (e.hero ? 1.5 : 1));
+        if (!e.rail) shake = Math.max(shake, e.power * (e.hero ? 1.6 : 0.7));
       } else if (e.type === "fall") fx.burst(s.pos, 40, 1.4);
+      else if (e.type === "launch" && e.big) fx.burst(s.pos, e.hero ? 40 : 14, e.hero ? 1.3 : 0.8);
+      else if (e.type === "pump") fx.burst(s.pos, 8, 0.6 + e.power * 0.4);
     }
     s.events.length = 0;
     play.frame();
@@ -261,6 +295,14 @@ export async function start({ stops, maxScroll, noWebgl }) {
     blob.scale.setScalar(1 / (1 + s.air * 0.5));
 
     moodAt(tOf(s.d), mood);
+    // When the sun gets low the lamps of the lower run come on one after another, a wave of light running down to the lodge
+    if (s.tt < 0.6) (wave = -1e9), (lampN = 0);
+    else if (s.tt > 0.655 || wave > 0) {
+      const ran = Math.max(wave, s.d - 70) + 90 * dt;
+      wave = reduceMotion ? 1e9 : Math.max(ran, s.d + 30);
+      for (; lampN < lampD.length && lampD[lampN] < wave; lampN++) if (wave === ran && !first) sfx?.event({ type: "lamp", i: lampN });
+    }
+    U.uWave.value = wave;
     sky.apply(mood, s.pos, time);
     fx.light(mood);
     fx.carve(s, dt);
@@ -272,13 +314,15 @@ export async function start({ stops, maxScroll, noWebgl }) {
     // Camera: behind and above, looking a little ahead of the rider; it trails the turns and widens gently with speed
     const phone = camera.aspect < 0.8;
     const fast = smooth(s.speed, 5, 24);
-    const aim = lerp(Math.atan(pathDX(s.d - 5)), s.yaw, s.mode === "free" ? 0.5 : 0.2);
-    const back = ((phone ? 7.8 : 5.7) + fast * 1.1) * (1 - s.stop * 0.08);
+    // On the big ramp the lens drops back and low and swings a little to the side: the rider hangs against the sky
+    heroK = reduceMotion ? 0 : damp(heroK, s.airborne && s.hero ? 1 : 0, 2.6, dt);
+    const aim = lerp(Math.atan(pathDX(s.d - 5)), s.yaw, s.mode === "free" ? 0.5 : 0.2) + heroK * 0.3;
+    const back = ((phone ? 7.8 : 5.7) - (1 - shiftK) * 1.1 + fast * 1.1 + heroK * 1.4) * (1 - s.stop * 0.08);
     camGoal.set(s.x - Math.sin(aim) * back - s.off * 0.18, 0, -s.d + Math.cos(aim) * back);
-    camGoal.y = Math.max(height(camGoal.x, -camGoal.z) + (phone ? 2.6 : 1.5), s.pos.y + (phone ? 4.6 : 3.1) - s.air * 0.55) + fast * 0.4;
+    camGoal.y = Math.max(ride.surface(camGoal.x, -camGoal.z) + (phone ? 2.1 : 1.15), s.pos.y + (phone ? 4.1 : 2.5) - s.air * (0.55 + heroK * 0.12)) + fast * 0.5;
     const reach = 5 * (1 - s.stop * 0.85) + fast * 7;
     lookGoal.set(s.x + Math.sin(s.yaw) * reach, 0, -s.d - Math.cos(s.yaw) * reach);
-    lookGoal.y = lerp(s.pos.y + 1.1, height(lookGoal.x, -lookGoal.z) + 1.3, 0.55 * (1 - s.stop)) + s.air * 0.25;
+    lookGoal.y = lerp(s.pos.y + 1.1, height(lookGoal.x, -lookGoal.z) + 1.3, 0.55 * (1 - s.stop) * (1 - heroK * 0.85)) + s.air * 0.25 * (1 - heroK);
     if (first || reduceMotion) camPos.copy(camGoal), look.copy(lookGoal);
     else {
       // Soft at riding speed, stiffer the faster the page is scrolled, so the rider never runs away from the lens
@@ -287,16 +331,37 @@ export async function start({ stops, maxScroll, noWebgl }) {
       look.lerp(lookGoal, 1 - Math.exp(-Math.max(8, hurry / 1.1) * dt));
     }
     camera.position.copy(camPos);
+    if (shake > 0.01 && !reduceMotion) {
+      // A landing is felt in the lens for a moment
+      camera.position.y += Math.sin(time * 47) * shake * 0.05;
+      camera.position.x += Math.sin(time * 61) * shake * 0.03;
+      shake = damp(shake, 0, 7, dt);
+    }
     camera.lookAt(look);
-    if (!reduceMotion) camera.rotateZ(-s.edge * 0.022 * (1 - s.stop));
-    fov = first || reduceMotion ? (phone ? 68 : 55) : damp(fov, (phone ? 68 : 55) + fast * 7, 2.5, dt);
+    if (!reduceMotion) camera.rotateZ(-s.edge * 0.04 * (1 - s.stop));
+    fov = first || reduceMotion ? (phone ? 68 : 55) : damp(fov, (phone ? 68 : 55) + fast * 8 + heroK * 6, 2.5, dt);
     camera.fov = fov;
     shiftK = damp(shiftK, s.mode === "free" ? 0 : 1, 4, dt); // in Free ride no card needs room: the rider takes the middle
-    camera.setViewOffset(width, tall, -shiftAt(s.tt) * shiftK, -shiftAt(s.tt, stopLift) * shiftK, width, tall);
+    // Where the lens alone would put the rider, smoothed, so that he sways in the frame but on average stands exactly
+    // on the spot the layout keeps free for him (beside the card, or in the gap above or below it on a phone)
+    camera.clearViewOffset();
     camera.updateMatrixWorld();
+    v3.copy(s.pos).setY(s.pos.y + 0.9).project(camera);
+    const rx = clamp(v3.x, -0.9, 0.9) * 0.5 * width, ry = clamp(-v3.y, -0.9, 0.9) * 0.5 * tall;
+    seenX = first || reduceMotion ? rx : damp(seenX, rx, 1.6, dt);
+    seenY = first || reduceMotion ? ry : damp(seenY, ry, 1.6, dt);
+    const restY = tall * (phone ? 0.14 : 0.1);
+    gapY = spans ? (first ? freeY(restY) : damp(gapY, freeY(restY), 5, dt)) : shiftAt(s.tt, stopLift);
+    const wantX = shiftAt(s.tt) * shiftK, wantY = lerp(restY, gapY, shiftK);
+    camera.setViewOffset(width, tall, seenX - wantX, seenY - wantY, width, tall);
+    riderPx[0] = width / 2 + rx - seenX + wantX;
+    riderPx[1] = tall / 2 + ry - seenY + wantY;
+    riderPx[2] = (0.95 * camera.projectionMatrix.elements[5] * 0.5 * tall) / Math.max(1, camera.position.distanceTo(s.pos)) + 40; // from his middle to above his head
+    if (performance.now() < trickUntil) placeTrick();
     const scale = bufH * camera.projectionMatrix.elements[5] * 0.5;
     fx.setScale(scale);
     life.setScale(scale);
+    props.setScale(scale);
     props.update(time, mood.lamp, camera);
 
     // The film: exposure and fog of the hour, light shafts when the sun is in view, soft distance at a stop, streaks at speed
