@@ -72,7 +72,7 @@ export function makeSound() {
       step++;
     }
   };
-  setInterval(compose, 120);
+  let composer = 0;
 
   // Noise for wind, the hiss of an edge in the snow, the scrape of a rail
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -100,13 +100,26 @@ export function makeSound() {
     tone("sine", hz(m), ctx.currentTime + i * gap, 0.005, peak, 0.02, 0.9, fx);
     tone("sine", hz(m) * 2.01, ctx.currentTime + i * gap, 0.005, peak * 0.3, 0, 0.4, fx);
   });
-  let streak = 0, streakAt = 0;
+  let streak = 0, streakAt = 0, sleepAt = 0;
+  // The engine runs only while there is something to hear: not after "Sound off", and not in a tab nobody is looking at
+  const wake = () => {
+    clearTimeout(sleepAt);
+    clearInterval(composer);
+    if (playing && !document.hidden) {
+      ctx.resume();
+      set(master.gain, 1, 0.15);
+      composer = setInterval(compose, 120);
+    } else {
+      set(master.gain, 0, document.hidden ? 0.04 : 0.15);
+      sleepAt = setTimeout(() => ctx.suspend(), document.hidden ? 200 : 900);
+    }
+  };
+  document.addEventListener("visibilitychange", wake);
 
   return {
     on(yes) {
       playing = yes;
-      set(master.gain, yes ? 1 : 0, 0.15);
-      if (yes) ctx.resume();
+      wake();
     },
     // volume("music") reads, volume("music", 0.4) sets and remembers
     volume(kind, v) {

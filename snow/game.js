@@ -1,6 +1,6 @@
 // The game itself: builds the mountain, runs every frame, and ties the page (scroll, cards, counters) to the ride.
 import * as THREE from "three";
-import { tOf, pathDX, height, moodAt, reduceMotion, breathe, clamp, lerp, damp, smooth, U } from "./core.js";
+import { tOf, distAt, pathDX, height, moodAt, reduceMotion, breathe, clamp, lerp, damp, smooth, U } from "./core.js";
 import { makeTerrain } from "./terrain.js";
 import { makeSky } from "./sky.js";
 import { makePost, TIERS } from "./post.js";
@@ -54,10 +54,15 @@ export async function start({ stops, maxScroll, noWebgl }) {
   await breathe(); // starting the graphics context alone is a long step
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.4, 9000);
+  const mark = (name) => performance.mark("snow:" + name); // shows in the browser's performance panel where the loading time goes
+  mark("start");
   const terrain = await makeTerrain(scene, { small });
+  mark("terrain");
   const props = await makeProps(scene, { stops, small, bake: terrain.bake, snow: terrain.material });
   const scenery = await makeScenery(scene, { small, bake: terrain.bake });
+  mark("props+scenery");
   const life = await makeLife(scene, { small, bake: terrain.bake, smokeFrom: scenery.smokeFrom });
+  mark("life");
   terrain.bake.done();
   await breathe();
   const sky = makeSky(scene, renderer);
@@ -82,7 +87,10 @@ export async function start({ stops, maxScroll, noWebgl }) {
   const world = props.world;
   const relayout = () => {
     const bar = document.querySelector(".topbar").offsetHeight;
-    stopT = stops.map((s) => clamp((s.offsetTop + s.offsetHeight / 2 - innerHeight / 2) / maxScroll(), 0, 1));
+    // The rider stops, and the gate stands, where a section is at rest on the screen: its card centred beside him, or
+    // (phones and tall tablets, where the card lies under the picture) the moment the card has come in under its free strip
+    const stacked = getComputedStyle(root).getPropertyValue("--stacked").trim() === "1";
+    stopT = stops.map((s, i) => clamp((stacked ? (i < stops.length - 1 ? s.offsetTop : 1e9) : s.offsetTop + s.offsetHeight / 2 - innerHeight / 2) / maxScroll(), 0, 1));
     const boxes = stops.map((s) => s.querySelector(".card").getBoundingClientRect());
     // Pixels to slide the picture at each stop, so the rider and the gate sit beside the card and not behind it
     stopShift = boxes.map((c) => (c.width > innerWidth * 0.7 ? 0 : ((c.left + c.right < innerWidth ? c.right + innerWidth - 100 : c.left) - innerWidth) / 2)); // 100: the altitude panel
@@ -99,19 +107,27 @@ export async function start({ stops, maxScroll, noWebgl }) {
     barH = bar;
     vh = innerHeight;
     // The project board stands on the side the card leaves free
-    world.gates = props.layout(stopT, boxes.map((c, i) => (c.width > innerWidth * 0.7 ? (i % 2 ? 1 : -1) : c.left + c.right < innerWidth ? 1 : -1)));
+    world.rest = stopT.map(distAt);
+    world.gates = props.layout(
+      stopT,
+      boxes.map((c, i) => (c.width > innerWidth * 0.7 ? (i % 2 ? 1 : -1) : c.left + c.right < innerWidth ? 1 : -1)),
+      // (with the card under the picture, the slope is hidden until the card has scrolled out at the top)
+      boxes.map((c, i) => distAt(stacked ? clamp((c.bottom + scrollY - innerHeight) / maxScroll(), stopT[i], 1) : stopT[i]))
+    );
   };
-  // Phones: the middle of the tallest strip the cards leave free right now, in pixels from the middle of the screen
+  // Phones and tall tablets: his place in the tallest strip the cards leave free right now, in pixels from the middle of
+  // the screen. He stands below the middle of the strip: what is worth seeing (gate, trees, peaks) is above him.
+  const LOW = 0.68;
   const freeY = (rest) => {
     let a = barH, best = 0, mid = 0;
     for (const [t, b] of spans) {
       const top = t - scrollY, bot = b - scrollY;
       if (bot < a) continue;
       if (top >= vh) break;
-      if (top - a > best) (best = top - a), (mid = (a + top) / 2);
+      if (top - a > best) (best = top - a), (mid = a + (top - a) * LOW);
       a = Math.max(a, bot);
     }
-    if (vh - a > best) (best = vh - a), (mid = (a + vh) / 2);
+    if (vh - a > best) (best = vh - a), (mid = a + (vh - a) * LOW);
     // a strip too thin for a rider, or a screen with no card on it: the rider takes his usual place
     return lerp(rest, mid - vh / 2, smooth(best, 80, 130) * (1 - smooth(best, vh * 0.55, vh * 0.8)));
   };
@@ -150,6 +166,8 @@ export async function start({ stops, maxScroll, noWebgl }) {
   addEventListener("resize", resize);
   new ResizeObserver(resize).observe(document.body); // late fonts move the cards
 
+  // (?debug: where everything stands on the run, for the helpers that look at the page from outside)
+  if (renderer.debug.checkShaderErrors) window.__world = () => Object.fromEntries(["rest", "gates", "kicks", "rails", "flags"].map((k) => [k, world[k].map((v) => Math.round(v.d ?? v))]));
   const ride = makeRide(world, Math.min(1, scrollY / maxScroll()));
   const s = ride.s;
 
@@ -253,8 +271,8 @@ export async function start({ stops, maxScroll, noWebgl }) {
   const [camGoal, camPos, lookGoal, look, v3] = Array.from({ length: 5 }, () => new THREE.Vector3());
   const rayCol = new THREE.Color();
   const view = { exposure: 1, fog: [0, 0, 0], sun: [0, 0, 0], rayCol, dof: [0, 1, 0], shutter: 0, rider: [0.5, 0.5, 0.1], bloom: 0.5, seed: 0 };
-  let first = true, time = 0, frames = 0, fov = 55, lastSpeed = 0, shiftK = 1, seenX = 0, seenY = 0;
-  let heroK = 0, shake = 0, wave = -1e9, lampN = 0;
+  let first = true, time = 0, frames = 0, fov = 55, lastSpeed = 0, lastWay = 1, shiftK = 1, seenX = 0, seenY = 0;
+  let heroK = 0, shake = 0, wave = -1e9, lampN = 0, lastD = 0;
   const lampD = props.lampAt.map((p) => -p.z);
   const riderPx = [0, 0, 150]; // where the rider is on the screen, for the trick names
 
@@ -269,8 +287,11 @@ export async function start({ stops, maxScroll, noWebgl }) {
     inp.jump = false;
     inp.swipe = 0;
     if (first) s.events.length = 0; // checkpoints passed before the page opened are not news
+    // A page flung past by the menu or the scroll bar crosses stars and gates by the dozen: they count, but they do not all ring at once
+    const flung = s.mode === "tour" && Math.abs(s.d - lastD) > 2.5;
+    lastD = s.d;
     for (const e of s.events) {
-      sfx?.event(e);
+      if (!flung) sfx?.event(e);
       play.event(e);
       if (e.type === "star") showStars(), showHaul();
       else if (e.type === "trick") showHaul();
@@ -284,8 +305,8 @@ export async function start({ stops, maxScroll, noWebgl }) {
     s.events.length = 0;
     play.frame();
     // Coming to a stop throws a last fan of snow
-    if (s.mode === "tour" && lastSpeed > 5 && s.speed < 1.2 && !s.airborne) fx.burst(s.pos, 26, 1.1), (lastSpeed = 0);
-    if (s.speed > 5) lastSpeed = s.speed;
+    if (s.mode === "tour" && lastSpeed > 5 && s.speed < 1.2 && !s.airborne) fx.fan(s.pos, Math.sin(s.yaw) * lastWay, -Math.cos(s.yaw) * lastWay, 30, 1), (lastSpeed = 0);
+    if (s.speed > 5) (lastSpeed = s.speed), (lastWay = s.vd < 0 ? -1 : 1);
 
     hero.root.position.copy(s.pos);
     hero.root.quaternion.copy(s.quat);
@@ -317,9 +338,11 @@ export async function start({ stops, maxScroll, noWebgl }) {
     // On the big ramp the lens drops back and low and swings a little to the side: the rider hangs against the sky
     heroK = reduceMotion ? 0 : damp(heroK, s.airborne && s.hero ? 1 : 0, 2.6, dt);
     const aim = lerp(Math.atan(pathDX(s.d - 5)), s.yaw, s.mode === "free" ? 0.5 : 0.2) + heroK * 0.3;
-    const back = ((phone ? 7.8 : 5.7) - (1 - shiftK) * 1.1 + fast * 1.1 + heroK * 1.4) * (1 - s.stop * 0.08);
+    const back = ((phone ? 7.8 : 5.7) - (1 - shiftK) * 1.1 + fast * 1.1 - heroK * 0.4) * (1 - s.stop * 0.08);
     camGoal.set(s.x - Math.sin(aim) * back - s.off * 0.18, 0, -s.d + Math.cos(aim) * back);
-    camGoal.y = Math.max(ride.surface(camGoal.x, -camGoal.z) + (phone ? 2.1 : 1.15), s.pos.y + (phone ? 4.1 : 2.5) - s.air * (0.55 + heroK * 0.12)) + fast * 0.5;
+    // (a narrow screen looks from higher up, to see the piste ahead; in the tour it comes down again, so the strip above a card shows more than snow)
+    const high = phone ? 1 - shiftK * 0.6 : 0;
+    camGoal.y = Math.max(ride.surface(camGoal.x, -camGoal.z) + 1.15 + high * 0.95, s.pos.y + 2.5 + high * 1.6 - s.air * (0.55 + heroK * 0.12)) + fast * 0.5;
     const reach = 5 * (1 - s.stop * 0.85) + fast * 7;
     lookGoal.set(s.x + Math.sin(s.yaw) * reach, 0, -s.d - Math.cos(s.yaw) * reach);
     lookGoal.y = lerp(s.pos.y + 1.1, height(lookGoal.x, -lookGoal.z) + 1.3, 0.55 * (1 - s.stop) * (1 - heroK * 0.85)) + s.air * 0.25 * (1 - heroK);
@@ -339,7 +362,7 @@ export async function start({ stops, maxScroll, noWebgl }) {
     }
     camera.lookAt(look);
     if (!reduceMotion) camera.rotateZ(-s.edge * 0.04 * (1 - s.stop));
-    fov = first || reduceMotion ? (phone ? 68 : 55) : damp(fov, (phone ? 68 : 55) + fast * 8 + heroK * 6, 2.5, dt);
+    fov = first || reduceMotion ? (phone ? 68 : 55) : damp(fov, (phone ? 68 : 55) + fast * 8 * (1 - heroK * 0.6), 2.5, dt);
     camera.fov = fov;
     shiftK = damp(shiftK, s.mode === "free" ? 0 : 1, 4, dt); // in Free ride no card needs room: the rider takes the middle
     // Where the lens alone would put the rider, smoothed, so that he sways in the frame but on average stands exactly
@@ -362,7 +385,7 @@ export async function start({ stops, maxScroll, noWebgl }) {
     fx.setScale(scale);
     life.setScale(scale);
     props.setScale(scale);
-    props.update(time, mood.lamp, camera);
+    props.update(time, mood.lamp, camera, mood.exp, camera.position.distanceTo(s.pos));
 
     // The film: exposure and fog of the hour, light shafts when the sun is in view, soft distance at a stop, streaks at speed
     view.exposure = mood.exp;
@@ -403,9 +426,11 @@ export async function start({ stops, maxScroll, noWebgl }) {
   };
 
   // Shaders and first uploads happen while the canvas is still invisible
+  mark("built");
   resize();
   frame(0.016, 0.016);
   first = true;
+  mark("first-frame");
   await breathe();
 
   // Too slow here? Step the quality down, and remember that for the next visit.

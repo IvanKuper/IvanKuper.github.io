@@ -13,6 +13,7 @@ export const RH = 0.55; // height of the bar
 export const KBACK = 4.6; // the snow falls away behind the lip over this many metres
 export const KSH = 3.6; // and rounds off to the sides
 export const HERO = 4; // the fifth ramp of the run is the big one
+export const AHEAD = 16; // a gate stands this far past the place where the rider stops to read
 export const lipLift = (u) => LIP * (u / KL) ** 2;
 // Height of a ramp u metres past its foot and w metres from its middle line: a curve up to the lip, round shoulders, a soft back
 export const kickLift = (u, w) => {
@@ -34,7 +35,7 @@ const HERO_TRICK = reduceMotion ? { name: "Big air" } : { name: "Backflip Indy",
 const SMALL = reduceMotion ? [{ name: "Ollie" }] : [{ name: "Ollie" }, { name: "Nose grab", grab: 1, kind: 2 }, { name: "Shifty", shifty: 1 }];
 const GRABS = ["Indy", "Method", "Nose grab"];
 
-// world: kicks [{d, o}], rails [{d, o, turn, name, ridden}], stars {d, o, h, got}, flags [{d, o, got}], gates [d]  (d < 0: not on the slope)
+// world: kicks [{d, o}], rails [{d, o, turn, name, ridden}], stars {d, o, h, got}, flags [{d, o, got}], gates [d], rest [d: where the rider stops at each card]  (d < 0: not on the slope)
 export function makeRide(world, t0) {
   const events = [];
   const emit = (type, data) => events.push({ type, ...data });
@@ -140,8 +141,12 @@ export function makeRide(world, t0) {
     if (!manual && !reduceMotion) steerT = damp(steerT, 0, 0.35, dt);
     const f = lineUp(d);
     const pull = f.near * s.auto;
-    const amp = 3.2 * s.auto * (1 - f.near) * (1 - smooth(Math.abs(s.vd), 28, 60)); // no slalom when the page is flung past
+    // Coming up to a checkpoint the turns die away: the rider arrives on the middle line and stops framed by the gate
+    let calm = 1;
+    for (const r of world.rest) calm = Math.min(calm, smooth(Math.abs(d - r), 4, 30));
+    const amp = 3.2 * s.auto * (1 - f.near) * calm * (1 - smooth(Math.abs(s.vd), 28, 60)); // no slalom when the page is flung past
     const want = s.rail ? s.rail.o : clamp(lerp(steerT, f.o, pull) + amp * Math.sin(d * WAVE), -11.5, 11.5);
+    if (first) (s.off = want), (s.vo = 0); // he is already standing there when the page opens
     const acc = (want - s.off) * 16 - s.vo * 7;
     s.vo += acc * dt;
     s.off += s.vo * dt;

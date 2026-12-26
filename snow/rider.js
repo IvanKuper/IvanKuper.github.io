@@ -244,6 +244,8 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
   const chest = new THREE.Group(); // carries what is sewn to the jacket: the hood on the back
   rig.add(chest);
   add(G.ball, M.trim, chest, [0.098, SPINE + 0.015, 0], [0.062, 0.1, 0.14]);
+  // A round shoulder under each sleeve head, so the open end of the tube never shows at the outline of the body
+  const pads = [0, 1].map(() => add(G.ball, M.trim, rig, null, [0.093, 0.093, 0.093]));
   const mitt = [0, 1].map(() => {
     const g = new THREE.Group();
     add(G.ball, M.dark, g, [0, 0.055, 0], [0.058, 0.088, 0.068]);
@@ -360,6 +362,7 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
       bend(hip, goal.copy(ANKLE[i]), THIGH, SHIN, pole.set(-1, 0.1, sd * (0.34 + heel * 0.2)), knee);
       sweep(legs[i], hip, knee, ANKLE[i], pole);
       sh.copy(top).addScaledVector(axis, sd * 0.185).addScaledVector(spine, -0.05);
+      pads[i].position.copy(sh);
       goal.copy(hand[i]);
       bend(sh, goal, UPPER, FORE, pole.set(0.55, -0.6, sd * 0.5), elbow);
       sweep(arms[i], sh, elbow, goal, pole);

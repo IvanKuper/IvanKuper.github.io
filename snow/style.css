@@ -28,8 +28,8 @@ body {
   margin: 0;
   font: 16px/1.6 Inter, system-ui, sans-serif;
   color: var(--ink);
-  /* Same colours as the 3D sky, so the page never flashes grey while it loads */
-  background: linear-gradient(#3f78bf, #9fc0e3 45%, #fde9dc 75%, #fbf4ef);
+  /* The colours of the first picture of the ride (a hazy sunrise over snow), so nothing jumps when the 3D scene fades in */
+  background: radial-gradient(58vmax 44vmax at 54% 17%, rgba(255, 244, 224, 0.9), rgba(255, 244, 224, 0) 70%), linear-gradient(#b9a898, #dccab3 30%, #d6c2a8 47%, #e8dccf 62%, #cfc4be);
   background-attachment: fixed;
 }
 a { color: inherit; }
@@ -42,7 +42,7 @@ a { color: inherit; }
   height: 100lvh; /* stays the same while a phone hides its address bar */
   display: block;
   opacity: 0;
-  transition: opacity 1s ease;
+  transition: opacity 0.7s ease;
 }
 [data-scene="ready"] #scene { opacity: 1; }
 .no-webgl #scene { display: none; }
@@ -172,7 +172,7 @@ body::after {
   color: #fff;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  text-shadow: 0 4px 18px rgba(13, 27, 42, 0.55);
+  text-shadow: 0 1px 2px rgba(13, 27, 42, 0.75), 0 3px 16px rgba(13, 27, 42, 0.6); /* readable on bright snow too */
   pointer-events: none;
   opacity: 0;
   transform: translateX(-50%);
@@ -424,18 +424,24 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
   .brand img { width: 24px; height: 24px; }
   .hud { display: none; }
   .score.mini { display: inline; }
+  /* The mountain on top, the card under it. More than a third of the screen stays free above every card: there the rider
+     arrives at the gate of the section. game.js reads --stacked and puts the gates where the cards come in. */
+  :root { --stacked: 1; }
   .stop, .stop:nth-child(even) {
     min-height: 140vh;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: center;
-    padding: 90px 14px 48px;
+    padding: calc(94px + 36vh) 14px 48px;
   }
-  /* Top-aligned, so a late font swap grows the card downward instead of moving it */
-  .hero { min-height: 100vh; align-items: flex-start; padding-top: 104px; }
-  .hero .card { padding: 18px 18px 12px; }
-  .hero h1 { font-size: clamp(1.75rem, 8.6vw, 2.2rem); }
-  .hero .status { margin-bottom: 12px; }
-  .hero .cta { margin-bottom: 12px; }
+  /* First and last screen: a compact card at the bottom (svh: the height that is really in view on a phone) */
+  .hero, #contact { min-height: 100vh; min-height: 100svh; align-items: flex-end; padding-top: 104px; padding-bottom: 12px; }
+  .hero .card { padding: 16px 18px 8px; }
+  .hero h1 { font-size: clamp(1.75rem, 8.6vw, 2.2rem); margin-bottom: 10px; }
+  .hero .status { margin-bottom: 10px; }
+  .hero .card > p:not([class]) { margin-bottom: 12px; font-size: 0.92rem; line-height: 1.5; }
+  .hero .cta { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .hero .cta .btn { padding: 10px 2px; border-radius: 10px; font-size: 0.8rem; }
+  .hero .cta .btn::after { display: none; }
   .card { background: rgba(255, 255, 255, 0.9); border-radius: 20px; }
   .cta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts { font-size: 0.88rem; }
@@ -460,6 +466,29 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
   .project .card p { margin-bottom: 10px; font-size: 0.94rem; line-height: 1.5; }
   .project .card .eyebrow { font-size: 0.72rem; }
   .project .facts, .project .chips { margin-bottom: 12px; }
+}
+
+/* Laptop screens of middle height: a project card with its picture at full size would reach under the top bar */
+@media (min-width: 721px) and (min-height: 821px) and (max-height: 1010px) {
+  .project .card { padding-block: 24px 16px; }
+  .project .card h2 { font-size: 2rem; }
+  .project .card img { height: 164px; margin-bottom: 14px; object-fit: cover; object-position: top; }
+  .project .card p { margin-bottom: 12px; }
+  .project .facts, .project .chips { margin-bottom: 14px; }
+}
+
+/* Tall tablets: the mountain on top and the card under it, as on a phone; the bar keeps its single row */
+@media (min-width: 721px) and (max-width: 900px) and (min-height: 901px) {
+  :root { --stacked: 1; }
+  .hud { display: none; }
+  .stop, .stop:nth-child(even) { min-height: 140vh; align-items: flex-start; justify-content: center; padding: calc(60px + 36vh) 24px 48px; }
+  .hero, #contact { min-height: 100vh; min-height: 100svh; align-items: flex-end; padding-top: 100px; padding-bottom: 28px; }
+  .card, .hero .card { width: min(680px, 100%); }
+  .card.wide { width: 100%; }
+  /* The screenshot beside the text, so the whole card fits under the picture */
+  .project .card img { float: left; width: 44%; height: auto; margin: 4px 20px 8px 0; }
+  .project .facts { overflow: hidden; }
+  .project .chips { clear: both; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -493,8 +522,9 @@ a:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; 
 .go { font: inherit; font-weight: 700; margin-right: 10px; padding: 6px 14px 6px 12px; border-radius: 999px; border: 2px solid var(--ink); color: #fff; background: var(--ink); cursor: pointer; white-space: nowrap; }
 .go::before { content: "▶"; margin-right: 7px; font-size: 0.7em; }
 .go:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
-.play-hint[hidden] { display: none; }
 .play-hint { font-weight: 500; color: var(--ink-soft); }
+/* The row is in the page from the start, so the card does not grow when the game is ready; with reduced motion only the tour is offered */
+@media (prefers-reduced-motion: reduce) { .play-hint { display: none; } }
 
 /* ---- Free ride: the cards step aside, a small score board comes in ---- */
 main { transition: opacity 0.35s; }
@@ -541,6 +571,7 @@ main { transition: opacity 0.35s; }
 @media (max-width: 720px) {
   .tools { gap: 6px; }
   .game .hint.steer { display: none; }
+  @media (prefers-reduced-motion: no-preference) { .hint.steer { display: none; } }
   .play { top: 108px; }
   .help { top: auto; bottom: 120px; }
   .place { bottom: 112px; font-size: 0.85rem; }

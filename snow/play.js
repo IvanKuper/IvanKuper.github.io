@@ -53,7 +53,6 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
   };
   root.classList.add("game");
   modes.hidden = false;
-  document.querySelector(".play-hint").hidden = false;
   for (const b of document.querySelectorAll("[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
   // A link to a section (rail, menu, "Ride again") is a wish to read: back to the tour first, then the browser scrolls there
   addEventListener("click", (e) => s.mode === "free" && e.target.closest?.('a[href^="#"]') && setMode("tour"), true);

@@ -1,7 +1,7 @@
 // Sky, sun and moon light, and the light the sky itself throws on everything (image-based lighting).
 // The sky is painted by one shader: colour from horizon to zenith, sun glow, drifting clouds, stars and aurora at night.
 import * as THREE from "three";
-import { U, NOISE, SKY_GLSL } from "./core.js";
+import { U, NOISE, SKY_GLSL, smooth, lerp } from "./core.js";
 
 const VERT = `varying vec3 vDir;
   void main() { vDir = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; }`;
@@ -51,6 +51,8 @@ const FRAG = `varying vec3 vDir;
     gl_FragColor = vec4(col, 1.0);
   }`;
 
+const ALPEN = +(/[?&]alpen=([\d.]+)/.exec(location.search)?.[1] ?? 1);
+const BOUNCE = +(/[?&]bounce=([\d.]+)/.exec(location.search)?.[1] ?? 0.16);
 export function makeSky(scene, renderer) {
   const own = {
     uNight: { value: 0 }, uAurora: { value: 0 }, uEnv: { value: 0 },
@@ -73,7 +75,9 @@ export function makeSky(scene, renderer) {
   let envAt = 0;
 
   const sun = new THREE.DirectionalLight(0xffffff, 1);
-  scene.add(sun, sun.target);
+  // Sunlight thrown back by the snow all around: without it a shadow on snow would be lit by the blue sky alone and look like ink
+  const bounce = new THREE.AmbientLight(0xffffff, 0);
+  scene.add(sun, sun.target, bounce);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.06;
   sun.shadow.radius = 1.7;
@@ -101,6 +105,8 @@ export function makeSky(scene, renderer) {
     U.uSunW.value.copy(m.lightDir);
     U.uSparkCol.value.copy(m.lightCol).multiplyScalar(m.lightI * 0.9);
     U.uLamp.value = m.lamp;
+    const glow = (1 - smooth(m.el, 1, 8)) * smooth(m.el, -10, -4) * ALPEN;
+    U.uAlpen.value.set(m.sun.r * glow, m.sun.g * glow, m.sun.b * glow, glow > 0.001 ? focus.y + lerp(30, 210, 1 - smooth(m.el, -6, 2)) : 1e6);
     own.uNight.value = m.night;
     own.uAurora.value = m.aur;
     const direct = (m.lightI * Math.max(m.lightDir.y, 0.1)) / Math.PI;
@@ -109,6 +115,8 @@ export function makeSky(scene, renderer) {
     own.uCloudDark.value.copy(m.zen).lerp(m.hor, 0.55).multiplyScalar(0.8);
     sun.color.copy(m.lightCol);
     sun.intensity = m.lightI;
+    bounce.color.copy(m.lightCol);
+    bounce.intensity = m.lightI * Math.max(m.lightDir.y, 0.1) * BOUNCE;
     // The shadow box follows the rider in steps of one shadow pixel, so shadow edges do not crawl
     right.crossVectors(UP, m.lightDir).normalize();
     up.crossVectors(m.lightDir, right);

@@ -59,11 +59,13 @@ test("reduced motion: the scene stops drawing when nothing moves, and draws agai
   expect(await drawn(500)).toBeGreaterThan(0);
 });
 
-test("phone: the rider is in view on the first screen, not hidden behind the card", async ({ page }) => {
+test("phone: the first screen shows the mountain above the card, and the whole card under it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
   const card = await page.locator("#start .card").boundingBox();
-  expect(844 - (card.y + card.height)).toBeGreaterThan(150);
+  const bar = await page.locator(".topbar").boundingBox();
+  expect(card.y - (bar.y + bar.height)).toBeGreaterThan(200); // room for the rider under the start gate
+  expect(card.y + card.height).toBeLessThanOrEqual(844); // and nothing of the card is cut off
 });
 
 test("short laptop screen: each project's title and buttons are in view together", async ({ page }) => {

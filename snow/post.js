@@ -175,27 +175,44 @@ const FINAL = `${COMMON} ${FOG} uniform sampler2D tBloom; uniform sampler2D tAux
     gl_FragColor = vec4(c, 1.0);
   }`;
 
-// Soft shadow edges with 5 looks into the shadow map instead of three.js's 17: the pattern is turned differently on
-// every pixel, and the film grain hides the difference. If a later three.js words this part differently, nothing changes.
-THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
-  /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
-  `#if defined( SHADOWMAP_TYPE_PCF )
-    float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2832;
-    vec2 rx = vec2( cos( turn ), sin( turn ) ) * shadowRadius / shadowMapSize;
-    vec2 ry = vec2( - rx.y, rx.x );
-    // Under a low sun one step up the shadow map is many steps along the ground: the pattern is squeezed that way, so long shadows keep clean edges
-    #if NUM_DIR_LIGHTS > 0
-      vec2 sq = vec2( 1.0, clamp( dot( directionalLights[ 0 ].direction, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), 0.2, 1.0 ) );
-    #else
-      vec2 sq = vec2( 1.0 );
-    #endif
-    shadow = ( texture2DCompare( shadowMap, shadowCoord.xy, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy + ( rx * 0.9 + ry * 0.2 ) * sq, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy + ( ry * 0.55 - rx * 0.75 ) * sq, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy + ( rx * 0.2 - ry * 0.95 ) * sq, shadowCoord.z ) +
-      texture2DCompare( shadowMap, shadowCoord.xy - ( rx * 0.35 + ry * 0.5 ) * sq, shadowCoord.z ) ) * 0.2;
+// Soft shadow edges. Each look into the shadow map is blended between the four nearest points of the map, so an edge is a
+// smooth ramp and not a row of steps; four such looks, turned differently on every pixel, widen it into a penumbra.
+// A small map (phones) gets one blended look. If a later three.js words this part differently, nothing changes.
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
+  .replace(
+    "float getShadow(",
+    `float softCompare( sampler2D depths, vec2 size, vec2 uv, float compare ) {
+      vec2 st = uv * size - 0.5;
+      vec2 f = fract( st );
+      vec2 base = ( floor( st ) + 0.5 ) / size;
+      vec2 t = 1.0 / size;
+      return mix( mix( texture2DCompare( depths, base, compare ), texture2DCompare( depths, base + vec2( t.x, 0.0 ), compare ), f.x ),
+        mix( texture2DCompare( depths, base + vec2( 0.0, t.y ), compare ), texture2DCompare( depths, base + t, compare ), f.x ), f.y );
+    }
+    float getShadow(`
+  )
+  .replace(
+    /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
+    `#if defined( SHADOWMAP_TYPE_PCF )
+    if ( shadowMapSize.x < 1500.0 ) {
+      shadow = softCompare( shadowMap, shadowMapSize, shadowCoord.xy, shadowCoord.z );
+    } else {
+      float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2832;
+      vec2 rx = vec2( cos( turn ), sin( turn ) ) * shadowRadius / shadowMapSize;
+      vec2 ry = vec2( - rx.y, rx.x );
+      // Under a low sun one step up the shadow map is many steps along the ground: the pattern is squeezed that way, so long shadows keep clean edges
+      #if NUM_DIR_LIGHTS > 0
+        vec2 sq = vec2( 1.0, clamp( dot( directionalLights[ 0 ].direction, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), 0.2, 1.0 ) );
+      #else
+        vec2 sq = vec2( 1.0 );
+      #endif
+      shadow = ( softCompare( shadowMap, shadowMapSize, shadowCoord.xy + ( rx * 0.9 + ry * 0.2 ) * sq, shadowCoord.z ) +
+        softCompare( shadowMap, shadowMapSize, shadowCoord.xy + ( ry * 0.55 - rx * 0.75 ) * sq, shadowCoord.z ) +
+        softCompare( shadowMap, shadowMapSize, shadowCoord.xy + ( rx * 0.2 - ry * 0.95 ) * sq, shadowCoord.z ) +
+        softCompare( shadowMap, shadowMapSize, shadowCoord.xy - ( rx * 0.35 + ry * 0.5 ) * sq, shadowCoord.z ) ) * 0.25;
+    }
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`
-);
+  );
 
 export function makePost(renderer) {
   const half = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");

@@ -122,7 +122,7 @@ export async function makeTerrain(scene, { small }) {
     vhead: "attribute float aSide; varying float vSide;\n",
     vert: "vSide = aSide;\n",
     head: `varying float vSide; uniform sampler2D uBake; uniform vec4 uBakeBox; uniform vec3 uFocus; uniform float uShadowR;
-      uniform vec3 uSunW; uniform vec3 uSparkCol; uniform float uLamp; uniform float uWave;
+      uniform vec3 uSunW; uniform vec3 uSparkCol; uniform float uLamp; uniform float uWave; uniform vec3 uSunDir; uniform vec4 uAlpen;
       // Relief too small for the mesh: soft wind drifts a few metres across, ripples in untouched snow, grain
       float relief(vec2 p, float mid, float fine, float wild) {
         return vnoise2(p * 0.23) * 0.15 * mid + vnoise2(p * vec2(1.1, 2.6) + 3.7) * 0.02 * fine * wild + vnoise2(p * 8.0) * 0.007 * fine;
@@ -171,14 +171,23 @@ export async function makeTerrain(scene, { small }) {
         vec2 cell = floor(g2) + lv * 17.0;
         vec2 fr = fract(g2) - 0.5 - (vec2(hash12(cell + 1.3), hash12(cell + 8.1)) - 0.5) * 0.7;
         vec3 facet = normalize(wN + (vec3(hash12(cell + 3.1), hash12(cell + 5.9), hash12(cell + 7.7)) - 0.5) * 0.85);
-        float dotm = step(0.35, hash12(cell)) * smoothstep(0.13, 0.04, length(fr)) * (i == 0 ? 1.0 - lf : lf);
+        // A flash is a round point on the screen, however flat the snow lies to the eye: measured in pixels, not in metres
+        vec2 ja = dFdx(g2), jb = dFdy(g2);
+        float det = ja.x * jb.y - jb.x * ja.y;
+        vec2 px = vec2(fr.x * jb.y - jb.x * fr.y, ja.x * fr.y - fr.x * ja.y) / (abs(det) + 1e-7);
+        float dotm = step(0.6, hash12(cell)) * smoothstep(1.7, 0.5, length(px)) * (i == 0 ? 1.0 - lf : lf);
         spark += dotm * pow(max(dot(facet, hv), 0.0), 70.0);
         sparkL += dotm * pow(max(dot(facet, hl), 0.0), 50.0);
       }
       float reach = 1.0 - smoothstep(70.0, 200.0, cd);
       float path = 0.3 + 0.7 * pow(max(dot(wN, hv), 0.0), 8.0);
       outgoingLight += uSparkCol * lit * reach * (spark * path * 7.0 + 0.012 * pow(1.0 - max(dot(wN, vdir), 0.0), 3.0));
-      outgoingLight += vec3(1.0, 0.6, 0.28) * bk.g * max(uLamp, 0.35) * smoothstep(uWave + 8.0, uWave - 8.0, -vWPos.z) * (1.0 - rock) * (1.0 + sparkL * reach * 9.0);
+      outgoingLight += vec3(1.0, 0.5, 0.17) * bk.g * (1.0 + bk.g) * max(uLamp, 0.35) * smoothstep(uWave + 8.0, uWave - 8.0, -vWPos.z) * (1.0 - rock) * (1.0 + sparkL * reach * 9.0);
+      // Last light: the valley is already in shade, the sun still reaches the peaks above a line that climbs as it sets
+      if (uAlpen.w < 1e5) {
+        float up = smoothstep(uAlpen.w, uAlpen.w + 110.0, vWPos.y + (vnoise2(q * 0.004) - 0.5) * 60.0);
+        outgoingLight += uAlpen.rgb * diffuseColor.rgb * up * (0.3 + 0.7 * max(dot(wN, normalize(vec3(uSunDir.x, 0.3, uSunDir.z))), 0.0));
+      }
     `,
   });
   const near = new THREE.Mesh(nearGeo, material);

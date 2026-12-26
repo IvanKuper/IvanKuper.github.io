@@ -60,6 +60,18 @@ export function makeFx(scene, { small }) {
       if (k % 2) puff(p.x, p.y + 0.15, p.z, Math.cos(a) * sp * 1.5, 1.5 + Math.random() * 3.5 * power, Math.sin(a) * sp * 1.5, 0.6 + Math.random() * 0.6, 0.04 + Math.random() * 0.05);
     }
   };
+  // The last fan of a hockey stop: low and wide, thrown the way the board was going, so it lands beyond the rider
+  // and never hangs around his legs
+  const fan = (p, dx, dz, count, power) => {
+    for (let k = 0; k < count; k++) {
+      const a = rnd(1.9), c = Math.cos(a), sn = Math.sin(a), sp = (2.2 + Math.random() * 4.2) * power;
+      const vx = (dx * c - dz * sn) * sp, vz = (dz * c + dx * sn) * sp, side = rnd(1.4);
+      // (born along the edge of the board, which lies across the way it came)
+      const x = p.x - dz * side + dx * 0.25, z = p.z + dx * side + dz * 0.25;
+      puff(x, p.y + 0.04, z, vx, 0.5 + Math.random() * 1.7 * power, vz, 0.35 + Math.random() * 0.4, 0.14 + Math.random() * 0.2);
+      puff(x, p.y + 0.08, z, vx * 1.4 + rnd(1.5), 1 + Math.random() * 2.6 * power, vz * 1.4 + rnd(1.5), 0.5 + Math.random() * 0.6, 0.04 + Math.random() * 0.05);
+    }
+  };
   let owed = 0;
   // Thrown off the edge that bites: to the outside of the turn, up and a little forward
   const carve = (s, dt) => {
@@ -70,11 +82,13 @@ export function makeFx(scene, { small }) {
     owed = Math.min(owed + push * dt * 3.2, 18);
     const hx = Math.sin(s.yaw), hz = -Math.cos(s.yaw);
     const out = -Math.sign(s.edge || 1) * (1.2 + Math.abs(s.edge) * 3.4);
+    // (born at the outer edge and a little behind the middle of the board, so the board itself stays in view)
+    const ox = -hz * Math.sign(out) * 0.16 - hx * 0.25, oz = hx * Math.sign(out) * 0.16 - hz * 0.25;
     while (owed >= 1) {
       owed--;
       const along = rnd(1.3), up = 0.6 + Math.random() * (1.2 + Math.abs(s.edge) * 2.6 + s.skid * 2 + deep * 1.6);
       const vx = -hz * out + hx * s.speed * 0.35, vz = hx * out + hz * s.speed * 0.35;
-      puff(s.pos.x + hx * along + rnd(0.2), s.pos.y + 0.05, s.pos.z + hz * along + rnd(0.2), vx + rnd(1.6), up, vz + rnd(1.6),
+      puff(s.pos.x + ox + hx * along + rnd(0.2), s.pos.y + 0.05, s.pos.z + oz + hz * along + rnd(0.2), vx + rnd(1.6), up, vz + rnd(1.6),
         (0.35 + Math.random() * 0.5) * (1 + deep * 0.5), 0.22 + Math.random() * 0.3 + Math.abs(s.edge) * 0.22 + deep * 0.2);
       if (owed % 2 < 1) puff(s.pos.x + hx * along, s.pos.y + 0.1, s.pos.z + hz * along, vx * 1.3 + rnd(3), up * 1.5 + 0.5, vz * 1.3 + rnd(3), 0.5 + Math.random() * 0.6, 0.04 + Math.random() * 0.05);
     }
@@ -122,7 +136,7 @@ export function makeFx(scene, { small }) {
           float wall = smoothstep(0.3, 0.72, e) * (1.0 - smoothstep(0.8, 1.0, e));
           float sunny = clamp(0.5 + vV * vL * 2.2, 0.0, 1.0);
           float a = vA * (1.0 - smoothstep(0.84, 1.0, e));
-          float cover = a * mix(0.34, 0.72, wall * (1.0 - sunny));
+          float cover = a * mix(0.2, 0.72, wall * (1.0 - sunny));
           gl_FragColor = vec4(mix(uDeep, uRim, wall * sunny) * cover + uRim * wall * sunny * a * 0.45, cover);
         }`,
     })
@@ -210,7 +224,7 @@ export function makeFx(scene, { small }) {
   if (F) scene.add(flakes);
 
   return {
-    puff, burst, carve, track,
+    puff, burst, fan, carve, track,
     setScale: (px) => (scale.value = px),
     // m: the mood of the hour. Spray and track take their colours from the light on the snow.
     light(m) {
