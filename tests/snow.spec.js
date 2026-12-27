@@ -68,12 +68,13 @@ test("phone: when the picture is taller than what is in view (the browser shows 
   }
 });
 
-test("the rider waits in a different way at every stop", async ({ page }) => {
-  test.setTimeout(180_000); // eight stops, and without a graphics card every ride between two of them takes a while
-  await open(page, "?debug");
-  const ids = await page.evaluate(() => [...document.querySelectorAll(".stop")].map((s) => s.id));
-  expect(ids).toHaveLength(8);
-  for (const [n, id] of ids.entries()) {
+// The page is opened at the stop, so the rider starts there: without a graphics card the ride from one stop to the next takes minutes
+const STOPS = ["start", "about", "greece", "sushi", "storm", "bizik", "arcade", "contact"];
+for (const [n, id] of STOPS.entries()) {
+  test(`the rider waits in his own way at stop ${n + 1}: ${id}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await open(page, "?debug#" + id);
+    expect(await page.evaluate(() => [...document.querySelectorAll(".stop")].map((s) => s.id))).toEqual(STOPS);
     await page.evaluate((i) => {
       const s = document.getElementById(i);
       document.documentElement.style.scrollBehavior = "auto";
@@ -81,9 +82,9 @@ test("the rider waits in a different way at every stop", async ({ page }) => {
     }, id);
     // arrived and standing still: the pose is the one that belongs to this stop (-1: still on the way)
     const pose = () => page.evaluate(() => (window.__ride().resting ? window.__ride().pose.idle : -1));
-    await expect.poll(pose, { message: id, timeout: 60_000 }).toBe(n);
-  }
-});
+    await expect.poll(pose, { message: id, timeout: 70_000 }).toBe(n);
+  });
+}
 
 test("Free ride: a carve let go into the next one pays points and starts a combo", async ({ page }) => {
   test.setTimeout(150_000); // without a graphics card a second of riding takes many seconds
