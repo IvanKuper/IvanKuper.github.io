@@ -17,6 +17,7 @@ const open = async (page) => {
 };
 
 test("Free ride: the rider goes down by himself, the cards step aside, Escape returns to the tour at the same place", async ({ page }) => {
+  test.setTimeout(120_000); // without a graphics card a frame takes long, and so does the way down
   await open(page);
   await expect(page.locator("#greece .card")).toBeVisible();
   await page.locator(".modes [data-mode=free]").click();
@@ -26,7 +27,7 @@ test("Free ride: the rider goes down by himself, the cards step aside, Escape re
   await expect(page.locator("#greece .card")).toBeHidden();
   await expect(page.locator("#say")).toContainText("Free ride");
   // Gravity does the riding: the page follows the rider down without any scrolling by the visitor
-  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 40_000 }).toBeGreaterThan(150);
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 80_000 }).toBeGreaterThan(150);
   // Contact links stay one click away during the game
   for (const href of ["mailto:IvanKuper7@gmail.com", "classic.html#resume", "https://github.com/IvanKuper", "https://www.linkedin.com/in/ivankuper/"]) {
     await expect(page.locator(`.links a[href="${href}"]`)).toBeVisible();

@@ -91,3 +91,16 @@ test("reduced motion: the lamps of the lower run are simply on, with no wave to 
   await expect(page.locator("#contact .card")).toBeInViewport();
   await expect(page.locator("html.no-webgl")).toHaveCount(0);
 });
+
+for (const [width, height] of [[1440, 900], [1280, 720], [1920, 1080]]) {
+  test(`the end of the page at ${width}x${height}: the whole last card is in view, clear of the bar`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await expect(page.locator("#contact .card")).toHaveCSS("opacity", "1");
+    const bar = await page.locator("header").first().boundingBox();
+    await expect.poll(async () => (await page.locator("#contact .card").boundingBox()).y).toBeGreaterThan(bar.y + bar.height);
+    const card = await page.locator("#contact .card").boundingBox();
+    expect(card.y + card.height).toBeLessThanOrEqual(height);
+  });
+}

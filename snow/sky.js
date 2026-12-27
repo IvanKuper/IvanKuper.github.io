@@ -11,15 +11,15 @@ const FRAG = `varying vec3 vDir;
   float fbm(vec2 p) { float a = 0.5; float s = 0.0; for (int i = 0; i < 5; i++) { s += a * vnoise2(p); p = p * 2.03 + 11.7; a *= 0.5; } return s; }
   void main() {
     vec3 d = normalize(vDir);
-    vec3 col = skyGrad(d);
     float s = dot(d, uSunDir);
     if (uEnv > 0.5) {
-      // For lighting only: the snow below sends light back up
-      col = mix(col, uGround, smoothstep(0.02, -0.2, d.y));
-      col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.8); // shade on snow is blue, but not ink
-      gl_FragColor = vec4(col, 1.0);
+      // For lighting only: the cool side of the sky (the warmth comes with the sunlight itself), and the snow below sends light back up
+      vec3 env = mix(skyGradK(d, 0.3), uGround, smoothstep(0.02, -0.2, d.y));
+      env = mix(vec3(dot(env, vec3(0.3, 0.59, 0.11))), env, 0.86); // shade on snow is blue, but not ink
+      gl_FragColor = vec4(env, 1.0);
       return;
     }
+    vec3 col = skyGrad(d);
     col += uSunGlow * smoothstep(0.99962, 0.99985, s) * 26.0;
     if (uNight > 0.01 && d.y > 0.0) {
       vec3 p = d * 130.0; vec3 id = floor(p); float h = hash13(id);
@@ -101,6 +101,8 @@ export function makeSky(scene, renderer) {
     const now = performance.now() / 1000; // a real clock: the clock of the scene stands still with reduced motion
     U.uZenith.value.copy(m.zen);
     U.uHorizon.value.copy(m.hor);
+    U.uMid.value.copy(m.mid);
+    U.uAnti.value.copy(m.anti);
     U.uSunDir.value.copy(m.sunDir);
     U.uSunGlow.value.copy(m.sun).multiplyScalar(m.glow);
     U.uSunW.value.copy(m.lightDir);
@@ -111,9 +113,9 @@ export function makeSky(scene, renderer) {
     own.uNight.value = m.night;
     own.uAurora.value = m.aur;
     const direct = (m.lightI * Math.max(m.lightDir.y, 0.1)) / Math.PI;
-    own.uGround.value.copy(m.hor).multiplyScalar(0.5).add(m.zen).add(tmp.copy(m.lightCol).multiplyScalar(direct)).multiplyScalar(0.55);
+    own.uGround.value.copy(m.anti).multiplyScalar(0.5).add(m.zen).add(tmp.copy(m.lightCol).multiplyScalar(direct)).multiplyScalar(0.55);
     own.uCloudLit.value.copy(m.sun).multiplyScalar(0.7 * m.glow).add(m.hor).multiplyScalar(1.05);
-    own.uCloudDark.value.copy(m.zen).lerp(m.hor, 0.55).multiplyScalar(0.8);
+    own.uCloudDark.value.copy(m.zen).lerp(m.anti, 0.55).multiplyScalar(0.85);
     sun.color.copy(m.lightCol);
     sun.intensity = m.lightI;
     bounce.color.copy(m.lightCol);

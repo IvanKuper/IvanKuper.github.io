@@ -233,9 +233,9 @@ export async function makeLife(scene, { small, bake, smokeFrom }) {
 
   // ---- Other riders carving down both edges of the run ----
   const looks = [
-    { board: "#3a86ff", stripe: "#ffffff", jacket: 0xc8323e, pants: 0x1d2a3a, helmet: 0x1d3557, lens: 0x7fd4ff },
-    { board: "#ffd166", stripe: "#2b2d42", jacket: 0x6a4c93, pants: 0x2b2d42, helmet: 0xef476f, lens: 0xffe08a },
-    { board: "#06d6a0", stripe: "#264653", jacket: 0xe0934f, pants: 0x264653, helmet: 0x264653, lens: 0xff9a2e },
+    { board: "#3a86ff", stripe: "#ffffff", jacket: 0xc8323e, pants: 0x1d2a3a, helmet: 0x1d3557, lens: 0x7fd4ff, mitts: 0x1d2a3a, band: 0x1d2a3a },
+    { board: "#ffd166", stripe: "#2b2d42", jacket: 0x6a4c93, pants: 0x2b2d42, helmet: 0xef476f, lens: 0xffe08a, mitts: 0xffd166, band: 0xffd166 },
+    { board: "#06d6a0", stripe: "#264653", jacket: 0xe0934f, pants: 0x264653, helmet: 0x264653, lens: 0xff9a2e, mitts: 0xf6efe6, band: 0x264653 },
   ];
   const others = (small || reduceMotion ? [] : looks).map((look, i) => {
     const r = makeRider(look);

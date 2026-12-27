@@ -5,7 +5,7 @@ import { STARS } from "./props.js";
 
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 
-export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
+export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick, showLive }) {
   const s = ride.s, run = s.run;
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
   bestEl.textContent = fmt(best.score);
   const say = (text) => (sayEl.textContent = text);
   const block = (e) => e.target.closest?.("#mixer, #menu") || e.preventDefault(); // the volume and the menu still slide
-  let started = false, left = 0, placeI = -1, placeD = 0, shown = {};
+  let started = false, left = 0, placeI = -1, placeD = 0, shown = {}, count = 0, countAt = 0, bankedUntil = 0;
   const set = (el, key, value) => shown[key] !== value && (el.textContent = shown[key] = value);
 
   const setMode = (mode) => {
@@ -45,6 +45,7 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
       ride.setMode("tour");
       scrollTo({ top: s.tt * maxScroll(), behavior: "instant" });
       inp.up = inp.down = inp.grab = false;
+      showLive("");
     }
     root.classList.toggle("free", free);
     for (const b of modes.children) b.setAttribute("aria-pressed", b.dataset.mode === mode);
@@ -168,10 +169,20 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
       if (s.mode !== "free") return e.type === "trick" && showTrick(e.name);
       if (e.type === "trick") showTrick(e.points ? `${e.name} +${e.points}` : e.name);
       else if (e.type === "fall") showTrick("Wipe-out");
+      else if (e.type === "land") showLive(""); // (a plain landing: nothing was turned far enough to have a name)
       else if (e.type === "bank") {
+        // The combo is paid out: the sum stands beside the points for a moment
         board.classList.remove("pop");
         void board.offsetWidth;
         board.classList.add("pop");
+        set(combo.firstElementChild, "combo", `+${fmt(e.gain)}`);
+        combo.classList.add("on", "paid");
+        shown.live = true;
+        bankedUntil = performance.now() + 1500;
+      } else if (e.type === "flow") {
+        combo.classList.remove("beat");
+        void combo.offsetWidth;
+        combo.classList.add("beat");
       } else if (e.type === "checkpoint" && e.i > 0 && e.i < stops.length - 1) {
         placeI = e.i;
         placeD = s.d;
@@ -185,12 +196,18 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
       if (s.mode !== "free") return;
       const top = s.tt * maxScroll();
       if (Math.abs(scrollY - top) > 1) scrollTo({ top, behavior: "instant" });
-      set(pts, "pts", fmt(run.score));
+      // The points run up to their new sum instead of jumping there
+      const now = performance.now(), step = Math.min(0.1, (now - countAt) / 1000);
+      countAt = now;
+      count = run.score < count || run.score - count < 1 ? run.score : count + (run.score - count) * Math.min(1, step * 9);
+      set(pts, "pts", fmt(count));
       set(kmh, "kmh", Math.round(s.speed * 3.6));
-      const live = run.mult > 0;
+      if (s.airborne) showLive(s.live);
+      const paid = now < bankedUntil && !run.mult, live = run.mult > 0 || paid;
       if (live !== shown.live) combo.classList.toggle("on", (shown.live = live));
-      if (live) {
-        set(combo.firstElementChild, "combo", `×${run.mult}  +${fmt(run.pot)}`);
+      if (!paid) combo.classList.remove("paid");
+      if (run.mult > 0) {
+        set(combo.firstElementChild, "combo", run.pot ? `×${run.mult}  +${fmt(run.pot)}` : `×${run.mult}  flow`);
         combo.style.setProperty("--left", clamp(run.timer / 3.6, 0, 1).toFixed(2));
       }
       if (!place.hidden && s.d - placeD > 110) place.hidden = true;
