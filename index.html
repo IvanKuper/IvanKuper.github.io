@@ -26,11 +26,18 @@
     <link rel="preload" href="snow/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="snow/style.css" />
     <script type="importmap">
-      { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js" } }
+      {
+        "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js" },
+        "integrity": {
+          "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js": "sha384-G204cH8yiGRBsIeOd0ayBXn7MSDuf0X5To614xt+2b1ApqNUxAWn/XqL8Xilauyd",
+          "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.core.min.js": "sha384-Aa12tAyxIBJJAFu3qP8FVQCMM0U5JQGdmu9Plhyw4kRdmajEzNw8jChNzDqgEu9x"
+        }
+      }
     </script>
-    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js" crossorigin fetchpriority="low" />
-    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.core.min.js" crossorigin fetchpriority="low" />
-    <noscript><style>.card { opacity: 1; transform: none; } #scene, .score, .steer { display: none; }</style></noscript>
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js" integrity="sha384-G204cH8yiGRBsIeOd0ayBXn7MSDuf0X5To614xt+2b1ApqNUxAWn/XqL8Xilauyd" crossorigin fetchpriority="low" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.core.min.js" integrity="sha384-Aa12tAyxIBJJAFu3qP8FVQCMM0U5JQGdmu9Plhyw4kRdmajEzNw8jChNzDqgEu9x" crossorigin fetchpriority="low" />
+    <link rel="modulepreload" href="snow/game.js" fetchpriority="low" />
+    <noscript><style>.card { opacity: 1; transform: none; } #scene, .score, .steer, .play-hint, #menuBtn { display: none; }</style></noscript>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -47,32 +54,68 @@
     <canvas id="scene" aria-hidden="true"></canvas>
 
     <header class="topbar">
-      <a class="brand" href="#start"><img src="assets/img/icon.svg" alt="" width="28" height="28" />Ivan Kuper</a>
+      <a class="brand" href="#start"><img src="assets/img/icon.svg" alt="" width="28" height="28" /><span>Ivan Kuper</span></a>
       <div class="tools">
+        <span class="score mini" aria-hidden="true">★ <span data-stars>0</span>/<span data-stars-total>40</span></span>
+        <div class="modes" id="modes" role="group" aria-label="How to ride" hidden>
+          <button type="button" data-mode="tour" aria-pressed="true">Tour</button>
+          <button type="button" data-mode="free" aria-pressed="false">Free ride</button>
+        </div>
         <button class="sound" id="sound" type="button" aria-pressed="false" hidden>
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
           <span>Sound off</span>
         </button>
-        <nav class="links" aria-label="Quick links">
-          <a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
-          <a href="cases/index.html">Case studies</a>
-          <a class="classic" href="classic.html">Classic site</a>
-          <a class="mail" href="mailto:IvanKuper7@gmail.com">Email me</a>
+        <button class="pill mix" id="mixBtn" type="button" aria-expanded="false" aria-controls="mixer" hidden>Volume</button>
+        <div class="mixer" id="mixer" role="group" aria-label="Volume" hidden>
+          <label>Music <input type="range" id="volMusic" min="0" max="100" value="55" /></label>
+          <label>Effects <input type="range" id="volFx" min="0" max="100" value="75" /></label>
+        </div>
+        <button class="pill" id="menuBtn" type="button" aria-expanded="false" aria-controls="menu">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
+          <span>Projects</span>
+        </button>
+        <nav class="menu" id="menu" aria-label="All sections" hidden>
+          <ol id="menuList"></ol>
+          <p><a href="cases/index.html">All case studies</a> · <a href="classic.html">The classic site</a></p>
         </nav>
       </div>
+      <nav class="links" aria-label="Quick links">
+        <a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="classic.html#resume">Resume</a>
+        <a class="more" href="cases/index.html">Case studies</a>
+        <a class="more classic" href="classic.html">Classic site</a>
+        <a class="mail" href="mailto:IvanKuper7@gmail.com">Email me</a>
+      </nav>
       <div class="progress" aria-hidden="true"><i id="progress"></i></div>
     </header>
 
     <aside class="hud">
       <div class="meter" aria-hidden="true">
         <span class="alt"><span id="alt">2,400</span> m</span>
-        <span class="score">★ <span id="stars">0</span>/<span id="starsTotal">40</span></span>
+        <span class="score">★ <span data-stars>0</span>/<span data-stars-total>40</span></span>
       </div>
       <nav aria-label="Sections"><ol class="rail" id="rail"></ol></nav>
     </aside>
 
     <p class="trick" id="trick" aria-hidden="true"></p>
+
+    <!-- Free ride: score, speed, the place just passed, touch buttons. Hidden in Tour, and without WebGL. -->
+    <div class="play" id="play" aria-hidden="true" hidden>
+      <p class="pts"><b id="pts">0</b> points</p>
+      <p class="combo" id="combo"><b></b><i></i></p>
+      <p class="kmh"><b id="kmh">0</b> km/h · best <b id="best">0</b></p>
+    </div>
+    <p class="place" id="place" hidden><span></span><button type="button" id="stopHere">Stop and read</button></p>
+    <p class="help" id="help" aria-hidden="true" hidden>
+      <span class="keys"><b>← →</b> steer <b>↑</b> tuck <b>↓</b> brake <b>Space</b> jump <b>Shift</b> grab · in the air <b>← →</b> spin <b>↑ ↓</b> flip · <b>Esc</b> back to the tour</span>
+      <span class="touch">Drag on the left to steer, up to tuck, down to brake. In the air it spins and flips.</span>
+    </p>
+    <div class="pad" id="pad" hidden>
+      <button type="button" data-pad="grab">Grab</button>
+      <button type="button" data-pad="jump">Jump</button>
+    </div>
+    <p class="say" id="say" role="status"></p>
 
     <main id="run">
       <section id="start" class="stop hero" data-label="Top">
@@ -92,6 +135,7 @@
           </p>
           <p class="hint"><span class="key">↓</span> <span class="keys">Scroll to ride down to the projects</span><span class="touch">Swipe up to ride to the projects</span></p>
           <p class="hint steer"><span class="line keys"><span class="key">←</span><span class="key">→</span>Steer to catch stars,&nbsp;<span class="key wide">Space</span>jump</span><span class="touch"><span class="key">↔</span>Swipe to steer, tap to jump</span></p>
+          <p class="hint play-hint"><button type="button" class="go" data-mode="free">Free ride</button><span class="keys">Ride it yourself: arrows or WASD, Space to jump, tricks and a score</span><span class="touch">Ride it yourself: tricks, stars and a score</span></p>
         </div>
       </section>
 
@@ -221,6 +265,7 @@
           <a class="btn ghost" href="https://www.linkedin.com/in/ivankuper/" target="_blank" rel="noopener">LinkedIn</a>
           <a class="btn ghost" href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
           <p class="small" id="haul" hidden></p>
+          <p class="small" id="summary" hidden></p>
           <p class="small"><a href="#start" id="again">Ride again ↑</a></p>
           <p class="foot">© 2026 Ivan Kuper · Built with three.js</p>
         </div>
