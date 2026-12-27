@@ -22,7 +22,8 @@ const COMMON = `varying vec2 vUv; uniform sampler2D tDepth; uniform sampler2D tC
   float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 // Fog lies in layers: thick down in the valley, thin above. uFog: density, height where it is thickest, how fast it thins.
-const FOG = `${SKY_GLSL} uniform vec3 uCamPos; uniform vec3 uFog;
+// And the air itself is not clear: range behind range, far slopes take the colour of the sky (uAir: how fast, per metre).
+const FOG = `${SKY_GLSL} uniform vec3 uCamPos; uniform vec3 uFog; uniform float uAir;
   vec3 fogged(vec3 col, vec2 uv, float z) {
     vec3 ray = (uCamWorld * vec4(vpos(uv, z), 1.0)).xyz - uCamPos;
     float dist = length(ray);
@@ -30,7 +31,9 @@ const FOG = `${SKY_GLSL} uniform vec3 uCamPos; uniform vec3 uFog;
     float k = uFog.z * dir.y * dist;
     float along = abs(k) > 0.001 ? (1.0 - exp(-k)) / k : 1.0;
     float f = 1.0 - exp(-uFog.x * exp(-uFog.z * (uCamPos.y - uFog.y)) * dist * along);
-    return mix(col, skyGrad(normalize(vec3(dir.x, 0.03 + max(dir.y, 0.0) * 0.3, dir.z))), clamp(f, 0.0, 1.0));
+    vec3 haze = skyGrad(normalize(vec3(dir.x, 0.03 + max(dir.y, 0.0) * 0.3, dir.z)));
+    col = mix(col, mix(haze, uZenith * 1.5 + uAnti * 0.35, 0.45), (1.0 - exp(-dist * uAir)) * 0.9);
+    return mix(col, haze, clamp(f, 0.0, 1.0));
   }
 `;
 // Half-size working copy of the picture: colour with fog, and in alpha the distance of each point from the eye.
@@ -226,7 +229,7 @@ export function makePost(renderer) {
   // Shared by every step
   const base = {
     tDepth: { value: null }, tColor: { value: null }, tHalf: { value: null }, uCamWorld: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Vector4() },
-    uNF: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uExposure: { value: 1 }, uCamPos: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() },
+    uNF: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uExposure: { value: 1 }, uCamPos: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() }, uAir: { value: 0 },
     uDof: { value: new THREE.Vector3() }, ...U,
   };
   const step = (fragmentShader, uniforms = {}, extra = {}) =>
@@ -286,7 +289,7 @@ export function makePost(renderer) {
     get target() { return rtScene; },
     setTier(t) { tier = t; if (W) build(); },
     setSize(w, h) { if (w !== W || h !== H) { W = w; H = h; build(); hasPrev = false; } },
-    // fx: exposure, fog [density, base height, thinning], sun [u, v, strength], rayCol, dof [focus start, range, pixels],
+    // fx: exposure, fog [density, base height, thinning], air (haze of distance, per metre), sun [u, v, strength], rayCol, dof [focus start, range, pixels],
     // shutter (0 = no motion blur), rider [u, v, radius], bloom, seed (changes the grain)
     render(scene, camera, fx) {
       renderer.setRenderTarget(rtScene);
@@ -298,6 +301,7 @@ export function makePost(renderer) {
       base.uExposure.value = fx.exposure;
       base.uCamPos.value.copy(camera.position);
       base.uFog.value.fromArray(fx.fog);
+      base.uAir.value = fx.air;
       base.uDof.value.fromArray(fx.dof);
       const full = { width: W, height: H };
       if (rtHalf) draw(prep, rtHalf, full);

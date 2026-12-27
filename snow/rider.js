@@ -4,7 +4,7 @@
 // the hem of the jacket hang on springs, knees and elbows are solved so that feet stay strapped in and hands reach their goal.
 // Board frame: z = nose, y = up, x = heel side (the chest faces -x, toward the toes; left foot forward).
 import * as THREE from "three";
-import { clamp, lerp, damp, patch } from "./core.js";
+import { clamp, lerp, damp, patch, reduceMotion } from "./core.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const THIGH = 0.43, SHIN = 0.42, UPPER = 0.29, FORE = 0.27, SPINE = 0.46;
@@ -34,7 +34,8 @@ const skin = (rings, material) => {
   rings.forEach((r, i) => {
     for (let j = 0; j <= SIDES; j++) {
       const k = i * (SIDES + 1) + j;
-      col.set(r.col, k * 3);
+      // (a ring may carry a second colour on some of its sides: a panel down the outside of a leg, a patch)
+      col.set(r.band && r.band.includes(j % SIDES) ? r.col2 : r.col, k * 3);
       fab.set([j / SIDES, r.v], k * 2);
       if (i < rings.length - 1 && j < SIDES) idx.push(k, k + 1, k + SIDES + 1, k + 1, k + SIDES + 2, k + SIDES + 1);
     }
@@ -69,11 +70,11 @@ const ring = (s, i, rn, rb, slope) => {
 const done = (s) => (s.geo.attributes.position.needsUpdate = s.geo.attributes.normal.needsUpdate = true);
 
 // A sleeve or a trouser leg. prof: [u, radius toward the bend, radius across, colour] with u = 0..1 on the first bone, 1..2 on the second
-const limb = (prof, l1, l2, material) => {
+const limb = (prof, l1, l2, material, band = null, col2 = null) => {
   const rings = prof.map(([u, rn, rb, col], i) => {
     const a = prof[Math.max(i - 1, 0)], b = prof[Math.min(i + 1, prof.length - 1)];
     const len = (Math.min(b[0], 1) - Math.min(a[0], 1)) * l1 + (Math.max(b[0], 1) - Math.max(a[0], 1)) * l2;
-    return { u, rn, rb, col, v: u / 2, slope: clamp((b[1] - a[1]) / Math.max(len, 0.004), -3, 3) };
+    return { u, rn, rb, col, v: u / 2, slope: clamp((b[1] - a[1]) / Math.max(len, 0.004), -3, 3), band: band && u > 0.12 && u < 1.86 ? band : null, col2 };
   });
   return skin(rings, material);
 };
@@ -179,7 +180,7 @@ const cloth = () =>
   });
 const rgb = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k).toArray();
 
-export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18a08f, pants = 0xd2a04a, helmet = 0xf2efe9, lens = 0xff9a2e, pack = 0x1d3b4a } = {}) {
+export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18a08f, pants = 0xd2a04a, helmet = 0xf2efe9, lens = 0xff9a2e, pack = 0x1d3b4a, mitts = 0xf0512e, band = 0xf2e9d8 } = {}) {
   const G = parts();
   const root = new THREE.Group(); // on the snow, turned with the board
   const spinner = new THREE.Group(); // tricks turn the whole figure around its middle
@@ -196,6 +197,8 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
     lens: new THREE.MeshStandardMaterial({ color: lens, metalness: 1, roughness: 0.1 }),
     trim: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(jacket).multiplyScalar(0.55), roughness: 0.85, sheen: 1, sheenRoughness: 0.5, sheenColor: 0x8a94a3 }),
     neck: new THREE.MeshStandardMaterial({ color: pack, roughness: 0.9 }),
+    // Mittens in the colour of the board: against snow, jacket and trousers alike, the hands can be read from far away
+    mitt: new THREE.MeshPhysicalMaterial({ color: mitts, roughness: 0.75, sheen: 0.6, sheenRoughness: 0.5, sheenColor: 0xffc9a8 }),
     top: new THREE.MeshPhysicalMaterial({ map: topsheet(board, stripe), roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.25 }),
     base: new THREE.MeshStandardMaterial({ color: 0x10151c, roughness: 0.35, side: THREE.BackSide }),
   };
@@ -223,14 +226,20 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
     add(G.box, M.helmet, foot, [0.03, 0.21, 0], [0.03, 0.02, 0.165]).rotation.z = 0.7;
     rig.add(foot);
   }
-  // Clothes: baggy trousers with a cuff over the boot, a jacket with a darker yoke and a high collar, sleeves that match
-  const cP = rgb(pants), cP2 = rgb(pants, 0.72), cJ = rgb(jacket), cT = rgb(jacket, 0.55), cD = rgb(0x14181f);
-  const legProf = [[0, 0.122, 0.118, cP], [0.3, 0.122, 0.116, cP], [0.62, 0.113, 0.108, cP], [0.86, 0.109, 0.104, cP], [1, 0.113, 0.105, cP], [1.14, 0.107, 0.103, cP], [1.45, 0.105, 0.103, cP], [1.72, 0.113, 0.113, cP], [1.9, 0.127, 0.127, cP2], [1.95, 0.127, 0.127, cP2], [1.96, 0.08, 0.08, cD]];
-  const armProf = [[0, 0.088, 0.088, cT], [0.36, 0.085, 0.085, cT], [0.42, 0.084, 0.084, cJ], [0.75, 0.076, 0.076, cJ], [1, 0.075, 0.072, cJ], [1.3, 0.07, 0.07, cJ], [1.7, 0.066, 0.066, cJ], [1.88, 0.069, 0.069, cJ], [1.93, 0.069, 0.069, cT], [1.94, 0.04, 0.04, cD]];
-  const legs = [limb(legProf, THIGH, SHIN, fabric), limb(legProf, THIGH, SHIN, fabric)];
+  // Clothes. Trousers: wide at the thigh, drawn in at the knee, loose on the shin, with the cloth standing in folds over
+  // the boot and a darker panel down the outside of each leg. Jacket: a hem that flares over the hips, a waist, a pale
+  // band across chest and sleeves under the darker yoke, a high collar. Every ring: [place, half width, half depth, colour].
+  const cP = rgb(pants), cP1 = rgb(pants, 0.86), cP2 = rgb(pants, 0.66), cJ = rgb(jacket), cJ2 = rgb(jacket, 0.8), cT = rgb(jacket, 0.55), cB = rgb(band), cD = rgb(0x14181f);
+  const legProf = [[0, 0.118, 0.112, cP], [0.26, 0.116, 0.108, cP], [0.56, 0.105, 0.098, cP], [0.8, 0.097, 0.09, cP], [0.92, 0.1, 0.09, cP1], [1, 0.103, 0.092, cP1], [1.09, 0.096, 0.09, cP1], [1.3, 0.091, 0.088, cP],
+    [1.5, 0.092, 0.09, cP], [1.6, 0.099, 0.098, cP], [1.66, 0.093, 0.092, cP], [1.75, 0.104, 0.103, cP], [1.81, 0.098, 0.098, cP], [1.9, 0.113, 0.113, cP2], [1.955, 0.117, 0.117, cP2], [1.965, 0.07, 0.07, cD]];
+  const armProf = [[0, 0.09, 0.09, cT], [0.3, 0.087, 0.085, cT], [0.34, 0.086, 0.084, cB], [0.47, 0.084, 0.082, cB], [0.51, 0.083, 0.081, cJ], [0.8, 0.075, 0.073, cJ], [0.95, 0.077, 0.071, cJ], [1.06, 0.074, 0.07, cJ],
+    [1.36, 0.066, 0.064, cJ], [1.6, 0.062, 0.06, cJ], [1.7, 0.067, 0.065, cJ], [1.76, 0.062, 0.06, cJ], [1.87, 0.069, 0.069, cT], [1.935, 0.071, 0.071, cT], [1.945, 0.04, 0.04, cD]];
+  // (a leg's ring starts at the front of the knee and runs toward the tail: side 9 is the outside of the front leg, side 3 of the back one)
+  const legs = [limb(legProf, THIGH, SHIN, fabric, [9], cP2), limb(legProf, THIGH, SHIN, fabric, [3], cP2)];
   const arms = [limb(armProf, UPPER, FORE, fabric), limb(armProf, UPPER, FORE, fabric)];
   // Jacket: [place along the spine (0 = hips, 1 = shoulder line), half width, half depth, colour]
-  const coat = [[-0.4, 0.1, 0.08, cD], [-0.43, 0.19, 0.154, cJ], [-0.2, 0.192, 0.157, cJ], [0.08, 0.18, 0.147, cJ], [0.42, 0.193, 0.157, cJ], [0.7, 0.21, 0.155, cJ], [0.73, 0.212, 0.155, cT], [0.93, 0.2, 0.136, cT], [1.04, 0.14, 0.112, cT], [1.1, 0.094, 0.096, cT], [1.25, 0.086, 0.092, cT], [1.25, 0.001, 0.001, cD]];
+  const coat = [[-0.46, 0.11, 0.09, cD], [-0.5, 0.2, 0.166, cJ2], [-0.44, 0.203, 0.167, cJ2], [-0.4, 0.198, 0.162, cJ], [-0.18, 0.188, 0.152, cJ], [0.05, 0.176, 0.142, cJ], [0.13, 0.183, 0.147, cJ], [0.42, 0.194, 0.156, cJ],
+    [0.64, 0.207, 0.153, cJ], [0.67, 0.209, 0.153, cB], [0.76, 0.21, 0.15, cB], [0.79, 0.208, 0.148, cT], [0.93, 0.196, 0.132, cT], [1.04, 0.138, 0.11, cT], [1.1, 0.094, 0.096, cT], [1.25, 0.086, 0.092, cT], [1.25, 0.001, 0.001, cD]];
   const torso = skin(coat.map(([t, rx, rz, col], i) => {
     const a = coat[Math.max(i - 1, 0)], b = coat[Math.min(i + 1, coat.length - 1)];
     return { t, rx, rz, col, v: 0.46 + t * 0.5, slope: clamp((b[2] - a[2]) / Math.max((b[0] - a[0]) * SPINE, 0.004), -3, 3) };
@@ -246,11 +255,12 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
   add(G.ball, M.trim, chest, [0.098, SPINE + 0.015, 0], [0.062, 0.1, 0.14]);
   // A round shoulder under each sleeve head, so the open end of the tube never shows at the outline of the body
   const pads = [0, 1].map(() => add(G.ball, M.trim, rig, null, [0.093, 0.093, 0.093]));
+  // Mittens: a big palm, a thumb, a dark gauntlet over the cuff of the sleeve
   const mitt = [0, 1].map(() => {
     const g = new THREE.Group();
-    add(G.ball, M.dark, g, [0, 0.055, 0], [0.058, 0.088, 0.068]);
-    add(G.ball, M.dark, g, [-0.045, 0.03, 0.01], [0.03, 0.045, 0.03]);
-    add(G.cuff, M.dark, g, [0, -0.015, 0]);
+    add(G.ball, M.mitt, g, [0, 0.07, 0], [0.066, 0.102, 0.08]);
+    add(G.ball, M.mitt, g, [-0.054, 0.04, 0.012], [0.034, 0.052, 0.034]);
+    add(G.cuff, M.dark, g, [0, -0.02, 0], [1.14, 1.2, 1.14]);
     rig.add(g);
     return g;
   });
@@ -269,9 +279,11 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
   add(G.strap, M.dark, head, [0, 0.024, 0]);
 
   // Springs: what the body remembers between frames (place and speed)
-  const S = { hipY: 0.88, hipX: 0, hipZ: 0, flex: 0.2, twist: 0.4, headYaw: 0.8, headPitch: 0, roll: 0, lean: 0 };
+  const S = { hipY: 1, hipX: 0, hipZ: 0, flex: 0.1, twist: 0.3, headYaw: 0, headPitch: 0, roll: 0, lean: 0, slump: 0 };
   const V = { hipY: 0, hipX: 0, hipZ: 0, flex: 0, twist: 0 };
   const hand = [v().set(-0.1, 1, 0.45), v().set(-0.1, 1, -0.45)], handV = [v(), v()];
+  const kneeAt = [v().set(-0.3, 0.6, 0.3), v().set(-0.3, 0.6, -0.3)], elbowTo = [v().set(0.55, -0.6, 0.5), v().set(0.55, -0.6, -0.5)];
+  const want = [v(), v()], bendTo = [v(), v()];
   let ready = false;
   const [pel, top, face, axis, axis0, spine, knee, elbow, pole, goal, hip, sh, side, front] = Array.from({ length: 14 }, v);
   const qz = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
@@ -280,32 +292,135 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
     V[key] += ((to - S[key]) * k - V[key] * c) * dt;
     S[key] += V[key] * dt;
   };
+  // A gesture that comes and goes: 1 between a and b seconds, fading in and out over a third of a second
+  const pulse = (t, a, b, fade = 0.35) => clamp((t - a) / fade, 0, 1) * clamp((b - t) / fade, 0, 1);
+  const ease = (k) => k * k * (3 - 2 * k);
+
+  // What he does while he waits at a stop. Each of the eight stops has its own: the body (hips, bend, turn of the
+  // shoulders, head) and a goal for each hand. kind: 0 waves to the visitor · 1 looks back over his shoulder ·
+  // 2 brushes the snow off his trousers · 3 sits in the snow, board across the slope · 4 sets his goggles right ·
+  // 5 hands on hips, watching the valley · 6 crouches to pull a binding tight · 7 both arms up at the lodge.
+  // t: seconds since the board stopped. With reduced motion every gesture is its one still picture.
+  const R = { hipY: 1, hipX: 0, hipZ: 0, flex: 0, twist: 0, headYaw: 0, headPitch: 0, roll: 0, shift: 0 };
+  const rest = (p) => {
+    const kind = (p.idle | 0) % 8, t = p.idleT || 0, time = p.time;
+    const heel = kind === 1 || kind === 3 || kind === 5; // on these he stands on his heel edge and faces the valley
+    const sway = Math.sin(time * 0.43);
+    Object.assign(R, { hipY: 1.0 + Math.sin(time * 1.7) * 0.006, hipX: heel ? 0.05 : -0.035, hipZ: 0.02 + sway * 0.03, flex: 0.06, twist: 0.3, headYaw: heel ? 0.2 + 0.25 * Math.sin(time * 0.31) : -0.5 + 0.12 * Math.sin(time * 0.37), headPitch: 0.03 * Math.sin(time * 0.23), roll: 0, shift: 0 });
+    // Shoulders as they will be (from the springs as they are now): the hands hang from them
+    pel.set(S.hipX, S.hipY, S.hipZ);
+    face.set(-Math.cos(S.twist), 0, Math.sin(S.twist));
+    axis.set(Math.sin(S.twist), 0, Math.cos(S.twist));
+    spine.copy(UP).multiplyScalar(Math.cos(S.flex)).addScaledVector(face, Math.sin(S.flex));
+    top.copy(pel).addScaledVector(spine, SPINE);
+    for (let i = 0; i < 2; i++) {
+      const sd = i ? -1 : 1;
+      sh.copy(top).addScaledVector(axis, sd * 0.185).addScaledVector(spine, -0.05);
+      // Loose arms: the hands hang a little in front of the hips and swing with the breath
+      want[i].copy(sh).addScaledVector(axis, sd * 0.075).addScaledVector(face, 0.07 + 0.012 * Math.sin(time * 0.9 + i * 2));
+      want[i].y -= 0.52;
+      bendTo[i].set(0.55, -0.6, sd * 0.5);
+    }
+    const still = reduceMotion;
+    const again = t < 4 ? t : 4 + ((t - 4) % 9); // after the first time, a gesture comes back every nine seconds
+    if (kind === 0 || kind === 7) {
+      const up = kind === 7 ? (still ? 1 : pulse(t, 0.2, 2.6)) : 0; // the lodge: first both arms go up
+      const wave = still ? (kind === 0 ? 1 : 0) : kind === 0 ? pulse(again, 0.5, 3.3) + pulse(again, 9.6, 12.2) : pulse(again, 10, 12.4);
+      for (let i = 0; i < 2; i++) {
+        const sd = i ? -1 : 1, k = Math.max(up, i ? 0 : wave);
+        if (k <= 0) continue;
+        sh.copy(top).addScaledVector(axis, sd * 0.185).addScaledVector(spine, -0.05);
+        goal.copy(sh).addScaledVector(axis, sd * (0.2 + 0.1 * up + (still ? 0 : Math.sin(t * 8.5) * 0.1 * wave * (1 - up)))).addScaledVector(face, 0.1);
+        goal.y += 0.37 + 0.14 * up + (still ? 0 : Math.abs(Math.sin(t * 10)) * 0.03 * up);
+        want[i].lerp(goal, ease(k));
+        bendTo[i].lerp(mid.set(0.25, -0.35, sd * 1), k);
+      }
+      R.hipY += up * 0.02 + (still ? 0 : Math.abs(Math.sin(t * 10)) * 0.025 * up);
+      R.flex -= 0.05 * up;
+      R.headPitch -= 0.12 * up;
+    } else if (kind === 1) {
+      const back = still ? 1 : pulse(t % 11, 0.2, 6, 0.8); // the eyes go to whoever is behind him, then to the valley again
+      R.twist = lerp(0.3, -0.95, ease(back));
+      R.headYaw = lerp(R.headYaw, -1.75, ease(back));
+      R.hipZ -= 0.045;
+      want[1].lerp(goal.copy(pel).addScaledVector(axis, -0.2).addScaledVector(face, -0.05).setY(pel.y + 0.02), 0.9);
+      bendTo[1].set(0.6, -0.1, -1);
+    } else if (kind === 2) {
+      const c = t % 9.5, front = still ? 0 : pulse(c, 0.7, 3.2), rear = still ? 0 : pulse(c, 5.2, 7.3), bent = Math.max(front, rear);
+      R.flex += 0.55 * ease(bent);
+      R.hipY -= 0.1 * ease(bent);
+      R.headPitch += 0.35 * bent;
+      R.twist += 0.25 * (front - rear);
+      for (let i = 0; i < 2; i++) {
+        const k = i ? rear : front;
+        if (k <= 0) continue;
+        // the hand runs down the front of the thigh and back, quickly
+        hip.copy(pel).addScaledVector(axis, (i ? -1 : 1) * 0.095);
+        goal.copy(hip).lerp(kneeAt[i], 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(t * 9.5))).addScaledVector(face, 0.12);
+        want[i].lerp(goal, ease(k));
+      }
+    } else if (kind === 3) {
+      Object.assign(R, { hipY: 0.5, hipX: 0.15, hipZ: 0.02, flex: 0.96 + 0.02 * Math.sin(time * 1.3), twist: 0.22, roll: -0.75, shift: 0.1, headYaw: 0.25 + 0.5 * Math.sin(time * 0.27), headPitch: -0.2 });
+      for (let i = 0; i < 2; i++) want[i].copy(kneeAt[i]).addScaledVector(UP, 0.085).addScaledVector(face, 0.02), bendTo[i].set(0.3, -0.4, (i ? -1 : 1) * 0.9);
+    } else if (kind === 4) {
+      const k = still ? 0 : pulse(t % 11, 0.8, 3.1);
+      // the back hand goes to the frame of the goggles and settles them
+      goal.copy(top).addScaledVector(spine, 0.11).addScaledVector(UP, 0.125).addScaledVector(face, 0.15).addScaledVector(axis, -0.07);
+      goal.y += 0.01 + (still ? 0 : Math.sin(t * 7) * 0.012);
+      want[1].lerp(goal, ease(k));
+      bendTo[1].lerp(mid.set(0.1, -0.5, -1), k);
+      R.headPitch += 0.1 * k;
+      R.headYaw -= 0.15 * k;
+    } else if (kind === 5) {
+      R.flex = 0.01;
+      R.twist = 0.16;
+      for (let i = 0; i < 2; i++) {
+        const sd = i ? -1 : 1;
+        want[i].copy(pel).addScaledVector(axis, sd * 0.19).addScaledVector(face, -0.02);
+        want[i].y += 0.04;
+        bendTo[i].set(0.75, 0, sd * 1);
+      }
+    } else if (kind === 6) {
+      const k = still ? 0 : pulse(t % 12, 0.8, 3.7, 0.5);
+      R.hipY -= 0.4 * ease(k);
+      R.flex += 0.78 * ease(k);
+      R.hipX -= 0.06 * k;
+      R.headPitch += 0.4 * k;
+      R.twist += 0.3 * k;
+      goal.copy(ANKLE[0]).addScaledVector(UP, 0.03 + (still ? 0 : Math.abs(Math.sin(t * 6)) * 0.03));
+      goal.x -= 0.15;
+      want[0].lerp(goal, ease(k));
+      want[1].lerp(goal.copy(kneeAt[1]).addScaledVector(UP, 0.07), ease(k));
+    }
+    return heel;
+  };
 
   // p: crouch 0..1, edge -1 (heels) .. 1 (toes), lean -1 (tail) .. 1 (nose), turn -1..1 (where the rider wants to go),
   // air 0..1 (arms up for balance), grab 0..1 with kind 0 Indy / 1 Method / 2 Nose grab, tuck 0..1, sit 0..1 (a fall),
-  // rest 0..1 (standing still), time in seconds
+  // rest 0..1 (standing at a stop) with idle (which of the rest poses) and idleT (seconds since he stopped), time in seconds
   const step = (p, dt) => {
-    const heel = Math.max(0, -p.edge), toe = Math.max(0, p.edge);
-    const breath = Math.sin(p.time * 1.7) * 0.007 * (0.3 + p.rest);
-    const shift = Math.sin(p.time * 0.43) * p.rest; // standing: the weight wanders from one foot to the other
+    const r = p.rest, go = 1 - r;
+    const heel = Math.max(0, -p.edge) * go, toe = Math.max(0, p.edge) * go;
+    if (r > 0.001) rest(p);
     // Hips ride on a soft spring: they sink into a turn and a landing and come back up with a little bounce
-    spring("hipY", lerp(0.89, 0.55, clamp(p.crouch, 0, 1)) - p.grab * 0.11 - heel * 0.07 - p.sit * 0.3 + breath, 150, 17, dt);
-    spring("hipX", -0.02 - toe * 0.08 + heel * 0.14 + p.sit * 0.18 - p.tuck * 0.03, 120, 16, dt);
-    spring("hipZ", 0.02 + p.lean * 0.09 + shift * 0.035, 90, 15, dt);
-    spring("flex", 0.16 + p.crouch * 0.5 + p.grab * (p.kind === 1 ? 0.05 : 0.42) + heel * 0.3 - toe * 0.08 + p.tuck * 0.5 + p.sit * 0.45 - p.rest * 0.05, 100, 15, dt);
-    spring("twist", 0.42 + p.turn * 0.34 - p.rest * 0.2 - p.tuck * 0.2 + (p.kind === 1 ? p.grab * 0.35 : 0), 70, 12, dt);
+    spring("hipY", lerp(lerp(0.93, 0.56, clamp(p.crouch, 0, 1)) - p.grab * 0.11 - heel * 0.07 - p.sit * 0.3, R.hipY, r), 150, 17, dt);
+    spring("hipX", lerp(-0.02 - toe * 0.08 + heel * 0.14 + p.sit * 0.18 - p.tuck * 0.03, R.hipX, r), 120, 16, dt);
+    spring("hipZ", lerp(0.02 + p.lean * 0.09, R.hipZ, r), 90, 15, dt);
+    spring("flex", lerp(0.16 + p.crouch * 0.5 + p.grab * (p.kind === 1 ? 0.05 : 0.42) + heel * 0.3 - toe * 0.08 + p.tuck * 0.5 + p.sit * 0.45, R.flex, r), 100, 15, dt);
+    spring("twist", lerp(0.42 + p.turn * 0.34 - p.tuck * 0.2 + (p.kind === 1 ? p.grab * 0.35 : 0), R.twist, r), 70, 12, dt);
     const k = ready ? dt : 1e3;
-    S.headYaw = damp(S.headYaw, 0.82 - p.rest * (0.5 + 0.35 * Math.sin(p.time * 0.37)) + p.turn * 0.3, 6, k);
-    S.headPitch = damp(S.headPitch, p.crouch * 0.12 - p.air * 0.1 + p.tuck * 0.3 + p.rest * 0.04 * Math.sin(p.time * 0.23), 8, k);
-    S.roll = damp(S.roll, -p.sit * 1.2 - p.edge * 0.16 * (1 - p.sit), 12, k);
+    S.headYaw = damp(S.headYaw, lerp(0.82 + p.turn * 0.3, R.headYaw, r), 5, k);
+    S.headPitch = damp(S.headPitch, lerp(p.crouch * 0.12 - p.air * 0.1 + p.tuck * 0.3, R.headPitch, r), 7, k);
+    S.roll = damp(S.roll, lerp(-p.sit * 1.2 - p.edge * 0.16 * (1 - p.sit), R.roll - p.edge * 0.16, r), r > 0.5 ? 5 : 12, k);
     S.lean = damp(S.lean, p.edge * (1 - p.sit), 9, k);
+    S.slump = damp(S.slump, p.sit * 0.12 + R.shift * r, 6, k);
     for (let i = 0; i < 2; i++) {
       const sd = i ? -1 : 1;
       // Arms: loose and low for balance, up in the air, down to the board for a grab
       const tw = S.twist, fx = -Math.cos(tw), fz = Math.sin(tw), ax = Math.sin(tw), az = Math.cos(tw);
-      const out = sd * (0.38 + (i ? 0.04 : 0) + p.air * 0.12 - p.rest * 0.13), fwd = 0.13 + heel * 0.2 + toe * 0.1 - p.rest * 0.07;
+      const out = sd * (0.38 + (i ? 0.04 : 0) + p.air * 0.12), fwd = 0.15 + heel * 0.2 + toe * 0.1;
       const sway = Math.sin(p.time * 2.1 + i * 2) * (0.012 + p.air * 0.03);
-      goal.set(S.hipX + ax * out + fx * fwd, S.hipY + 0.08 + (i ? 0.05 : 0) + sway + p.air * 0.3 + heel * 0.06 - toe * (i ? 0.02 : 0.2) + p.crouch * 0.06 - p.rest * 0.14 - p.edge * sd * 0.05, S.hipZ + az * out + fz * fwd);
+      goal.set(S.hipX + ax * out + fx * fwd, S.hipY + 0.06 + (i ? 0.05 : 0) + sway + p.air * 0.3 + heel * 0.06 - toe * (i ? 0.02 : 0.2) + p.crouch * 0.06 - p.edge * go * sd * 0.05, S.hipZ + az * out + fz * fwd);
       if (p.tuck > 0) goal.lerp(mid.set(S.hipX + fx * 0.34 + ax * sd * 0.07, S.hipY + 0.06, S.hipZ + fz * 0.34 + az * sd * 0.07), p.tuck);
       if (p.sit > 0) goal.lerp(mid.set(0.42, 0.02, sd * 0.36), p.sit);
       if (p.grab > 0) {
@@ -313,6 +428,8 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
         if (mine) goal.lerp(p.kind === 0 ? mid.set(-0.15, 0.04, -0.02) : p.kind === 1 ? mid.set(0.15, 0.04, 0.06) : mid.set(-0.02, 0.1, 0.66), p.grab);
         else goal.y += 0.24 * p.grab;
       }
+      if (r > 0.001) goal.lerp(want[i], r);
+      elbowTo[i].lerp(r > 0.001 ? mid.set(0.55, -0.6, sd * 0.5).lerp(bendTo[i], r) : mid.set(0.55, -0.6, sd * 0.5), ready ? 1 - Math.exp(-8 * dt) : 1);
       if (!ready) hand[i].copy(goal), handV[i].set(0, 0, 0);
       const stiff = 95 + p.grab * 160; // a grab is quick and firm, a loose arm trails behind the body
       handV[i].addScaledVector(mid.subVectors(goal, hand[i]), stiff * dt).multiplyScalar(Math.exp(-(11 + p.grab * 9) * dt));
@@ -323,9 +440,9 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
   const pose = (p, dt) => {
     const n = dt > 0.022 ? 2 : 1;
     for (let i = 0; i < n; i++) step(p, dt / n);
-    // A fall is a sit-down slide on the heel side: the whole figure rolls back around the heel edge
+    // A fall is a sit-down slide on the heel side: the whole figure rolls back around the heel edge. Sitting down to wait is the same roll, taken slowly.
     rig.rotation.z = S.roll;
-    rig.position.x = p.sit * 0.12;
+    rig.position.x = S.slump;
     pel.set(S.hipX, S.hipY, S.hipZ);
     face.set(-Math.cos(S.twist), 0, Math.sin(S.twist)); // where the chest points
     axis.set(Math.sin(S.twist), 0, Math.cos(S.twist)); // from the back shoulder to the front one
@@ -353,23 +470,24 @@ export function makeRider({ board = "#ff5a36", stripe = "#ffd166", jacket = 0x18
     head.rotateZ(S.headPitch * 0.6);
     head.quaternion.premultiply(qz.setFromAxisAngle(Z, -(S.lean * 0.62 + S.roll) * 0.55)); // the head stays level while the body leans into a turn
 
-    const heel = Math.max(0, -p.edge);
+    const heel = Math.max(0, -p.edge) * (1 - p.rest);
     for (let i = 0; i < 2; i++) {
       const sd = i ? -1 : 1; // front, back
       // Legs: feet stay strapped in, knees point over the toes and a little apart
       hip.copy(pel).addScaledVector(axis0, sd * 0.095);
       hip.y -= 0.03;
       bend(hip, goal.copy(ANKLE[i]), THIGH, SHIN, pole.set(-1, 0.1, sd * (0.34 + heel * 0.2)), knee);
+      kneeAt[i].copy(knee);
       sweep(legs[i], hip, knee, ANKLE[i], pole);
       sh.copy(top).addScaledVector(axis, sd * 0.185).addScaledVector(spine, -0.05);
       pads[i].position.copy(sh);
       goal.copy(hand[i]);
-      bend(sh, goal, UPPER, FORE, pole.set(0.55, -0.6, sd * 0.5), elbow);
+      bend(sh, goal, UPPER, FORE, pole.copy(elbowTo[i]), elbow);
       sweep(arms[i], sh, elbow, goal, pole);
       mitt[i].position.copy(goal);
       mitt[i].quaternion.setFromUnitVectors(UP, dir.subVectors(goal, elbow).normalize());
     }
   };
-  pose({ crouch: 0.2, edge: 0, lean: 0, turn: 0, air: 0, grab: 0, kind: 0, tuck: 0, sit: 0, rest: 1, time: 0 }, 0);
+  pose({ crouch: 0.2, edge: 0, lean: 0, turn: 0, air: 0, grab: 0, kind: 0, tuck: 0, sit: 0, rest: 1, idle: 0, idleT: 0, time: 0 }, 0);
   return { root, spinner, rig, pose };
 }

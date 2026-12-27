@@ -62,10 +62,25 @@ export const baseY = (d) => {
   return -0.3 * e + 7 * Math.sin(e * 0.011 + 0.6) + 3 * Math.sin(e * 0.027) - (d > 1500 ? 0.03 * (d - 1500) : 0);
 };
 const bumps = (x, d) => 2.4 * Math.sin(x * 0.09 + d * 0.05) * Math.cos(d * 0.023 - x * 0.04) + 1.1 * Math.sin(x * 0.21 + d * 0.17);
+// Half the width of the groomed piste: the line the machine left wavers a little (the snow shader in terrain.js draws the same line)
+export const pisteEdge = (d) => 12.3 + 0.5 * Math.sin(d * 0.11) + 0.28 * Math.sin(d * 0.31 + 1);
+// Beside the piste the untouched snow lies higher, behind the bank the machine cut, and the wind has piled it into
+// drifts with sharp tops that lie oblique to the run. e: metres outside the edge of the piste.
+const deepSnow = (x, d, ax, e) => {
+  const bank = 0.46 * smooth(e, 0, 0.85) * (0.7 + 0.6 * noise2(d * 0.31, x * 0.31));
+  const k = smooth(e, 0.9, 8) * (1 - smooth(ax, 80, 140));
+  if (k <= 0) return bank;
+  const u = x * 0.105 + d * 0.05, v = d * 0.068 - x * 0.03;
+  const r = 1 - Math.abs(2 * noise2(u + 0.7 * noise2(v * 0.6 + 5, u * 0.6), v) - 1);
+  const pillows = noise2(x * 0.043 + 9, d * 0.043);
+  return bank + k * (0.62 * r * r * (0.35 + pillows) + 0.4 * pillows);
+};
 export const height = (x, d) => {
   const ax = Math.abs(x - pathX(clamp(d, -300, 1700)));
   const off = Math.min(1, ax / 18);
   let y = baseY(d) + bumps(x, d) * off * off * (1 - smooth(ax, 120, 230)) + (0.0035 * ax * ax) / (1 + ax / 120);
+  const e = ax - pisteEdge(d);
+  if (e > 0 && ax < 140) y += deepSnow(x, d, ax, e);
   if (ax > 220 || d > 2000 || d < -150) {
     const far = Math.max(smooth(ax, 220, 1100), smooth(d, 2000, 3600), smooth(-d, 150, 900));
     y += far * (230 + 660 * ridged(x * 0.0011 + 3.1, d * 0.0011));
@@ -75,23 +90,27 @@ export const height = (x, d) => {
 export const groundNormal = (x, d, out, e = 0.7) =>
   out.set(height(x - e, d) - height(x + e, d), 2 * e, height(x, d + e) - height(x, d - e)).normalize();
 
-// ---- The day along the run: golden morning at the top, clear noon, golden hour, dusk, a blue evening at the lodge ----
+// ---- The day along the run: every checkpoint has its own hour and its own two colours ----
+// Sunrise in apricot and periwinkle, a crisp blue morning, a white noon under a deep sky, a honey afternoon,
+// golden hour in amber and violet, sunset in rose and indigo, the blue hour, and a navy night with amber lamps.
 // az: where the sun stands (0 = straight down the valley, + to the right), el: its height, both in degrees.
 // si / mi: strength of sunlight / moonlight. fog in 1/1000 per metre. exp: camera exposure.
+// Sky colours: zen overhead, hor at the horizon toward the sun, mid a hand's width above it, anti at the horizon on the far side.
 export const DUSK = 0.86;
 const KEYS = [
-  { t: 0, az: -9, el: 6.5, sun: [1, 0.7, 0.4], si: 10, zen: [0.11, 0.28, 0.68], hor: [1.15, 0.7, 0.34], fog: 0.85, exp: 0.56, glow: 1.2 },
-  { t: 0.17, az: -15, el: 17, sun: [1, 0.86, 0.66], si: 9.5, zen: [0.08, 0.24, 0.62], hor: [0.78, 0.74, 0.74], fog: 0.8, exp: 0.52 },
-  { t: 0.37, az: -8, el: 38, sun: [1, 0.96, 0.88], si: 9.5, zen: [0.05, 0.19, 0.6], hor: [0.46, 0.64, 0.92], fog: 0.6, exp: 0.46 },
-  { t: 0.55, az: 20, el: 20, sun: [1, 0.84, 0.6], si: 9, zen: [0.07, 0.2, 0.57], hor: [0.84, 0.68, 0.56], fog: 0.95, exp: 0.52 },
-  { t: 0.7, az: 30, el: 7, sun: [1, 0.56, 0.26], si: 9, zen: [0.12, 0.19, 0.5], hor: [1.1, 0.56, 0.28], fog: 1.3, exp: 0.66, lamp: 0.25, glow: 1.2 },
-  { t: 0.8, az: 38, el: 0.5, sun: [1, 0.4, 0.24], si: 3, zen: [0.09, 0.12, 0.38], hor: [0.85, 0.42, 0.34], fog: 1.4, exp: 0.95, lamp: 0.8, night: 0.25, glow: 0.8 },
-  { t: DUSK, az: 44, el: -5, sun: [1, 0.4, 0.3], si: 0, zen: [0.04, 0.07, 0.24], hor: [0.32, 0.24, 0.42], fog: 1.3, exp: 1.5, lamp: 1, night: 0.65, aur: 0.3, glow: 0.45 },
-  { t: 0.93, az: 48, el: -10, sun: [1, 0.4, 0.3], si: 0, mi: 1.1, zen: [0.018, 0.036, 0.14], hor: [0.09, 0.13, 0.31], fog: 1.5, exp: 2.1, lamp: 1, night: 1, aur: 0.8, glow: 0.2 },
-  { t: 1, az: 50, el: -14, sun: [1, 0.4, 0.3], si: 0, mi: 1.3, zen: [0.011, 0.026, 0.105], hor: [0.055, 0.095, 0.25], fog: 1.4, exp: 2.4, lamp: 1, night: 1, aur: 1, glow: 0.1 },
+  { t: 0, az: -9, el: 6.5, sun: [1, 0.66, 0.36], si: 11, zen: [0.08, 0.24, 0.7], hor: [1.3, 0.74, 0.34], mid: [0.95, 0.8, 0.6], anti: [0.56, 0.5, 0.82], fog: 0.62, exp: 0.56, glow: 1.25 },
+  { t: 0.13, az: -34, el: 12, sun: [1, 0.8, 0.56], si: 10.5, zen: [0.06, 0.24, 0.7], hor: [1, 0.82, 0.6], mid: [0.7, 0.8, 0.9], anti: [0.46, 0.58, 0.92], fog: 0.5, exp: 0.5 },
+  { t: 0.26, az: -42, el: 20, sun: [1, 0.88, 0.69], si: 10, zen: [0.045, 0.21, 0.68], hor: [0.72, 0.85, 0.98], mid: [0.4, 0.63, 0.95], anti: [0.34, 0.55, 0.95], fog: 0.42, exp: 0.43 },
+  { t: 0.4, az: -14, el: 36, sun: [1, 0.97, 0.9], si: 9.5, zen: [0.03, 0.16, 0.6], hor: [0.5, 0.72, 1], mid: [0.22, 0.46, 0.92], anti: [0.28, 0.5, 0.95], fog: 0.4, exp: 0.42 },
+  { t: 0.55, az: 20, el: 19, sun: [1, 0.76, 0.46], si: 9.6, zen: [0.04, 0.2, 0.57], hor: [1.12, 0.8, 0.46], mid: [0.66, 0.74, 0.76], anti: [0.3, 0.54, 0.84], fog: 0.62, exp: 0.47 },
+  { t: 0.7, az: 30, el: 7, sun: [1, 0.53, 0.22], si: 9.5, zen: [0.09, 0.16, 0.52], hor: [1.3, 0.58, 0.2], mid: [0.9, 0.55, 0.48], anti: [0.48, 0.35, 0.72], fog: 0.95, exp: 0.66, lamp: 0.25, glow: 1.25 },
+  { t: 0.8, az: 38, el: 0.5, sun: [1, 0.36, 0.24], si: 3.4, zen: [0.045, 0.1, 0.42], hor: [1.05, 0.4, 0.34], mid: [0.5, 0.3, 0.52], anti: [0.12, 0.19, 0.52], fog: 0.85, exp: 0.95, lamp: 0.8, night: 0.25, glow: 0.85 },
+  { t: DUSK, az: 44, el: -5, sun: [1, 0.4, 0.3], si: 0, zen: [0.032, 0.065, 0.25], hor: [0.44, 0.2, 0.38], mid: [0.12, 0.12, 0.36], anti: [0.07, 0.11, 0.31], fog: 1.05, exp: 1.5, lamp: 1, night: 0.65, aur: 0.3, glow: 0.45 },
+  { t: 0.93, az: 48, el: -10, sun: [1, 0.4, 0.3], si: 0, mi: 1.1, zen: [0.014, 0.034, 0.15], hor: [0.07, 0.13, 0.34], mid: [0.03, 0.07, 0.24], anti: [0.03, 0.08, 0.26], fog: 1.3, exp: 2.1, lamp: 1, night: 1, aur: 0.8, glow: 0.2 },
+  { t: 1, az: 50, el: -14, sun: [1, 0.4, 0.3], si: 0, mi: 1.3, zen: [0.009, 0.024, 0.11], hor: [0.045, 0.1, 0.27], mid: [0.02, 0.055, 0.19], anti: [0.025, 0.07, 0.22], fog: 1.25, exp: 2.4, lamp: 1, night: 1, aur: 1, glow: 0.1 },
 ].map((k) => ({ mi: 0, glow: 1, night: 0, aur: 0, lamp: 0, ...k }));
 const NUM = ["az", "el", "si", "mi", "glow", "fog", "exp", "night", "aur", "lamp"];
-const COL = ["sun", "zen", "hor"];
+const COL = ["sun", "zen", "hor", "mid", "anti"];
 const RAD = Math.PI / 180;
 const aim = (az, el, out) => out.set(Math.sin(az * RAD) * Math.cos(el * RAD), Math.sin(el * RAD), -Math.cos(az * RAD) * Math.cos(el * RAD));
 export const moodAt = (t, m = {}) => {
@@ -131,9 +150,14 @@ export const U = {
   uLamp: { value: 0 },
   uWave: { value: -1e9 }, // lamps up to this distance down the run are lit
   uBake: { value: null },
+  uRelief: { value: null }, // the small relief of the snow, fine and broad (see terrain.js)
+  uDrift: { value: null },
+  uPiste: { value: null }, // the marks a day of riding leaves on the piste
   uBakeBox: { value: new THREE.Vector4(0, 1, 0, 1) },
   uZenith: { value: new THREE.Color() },
   uHorizon: { value: new THREE.Color() },
+  uMid: { value: new THREE.Color() },
+  uAnti: { value: new THREE.Color() },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunGlow: { value: new THREE.Color() },
   uAlpen: { value: new THREE.Vector4() }, // last light on the peaks: colour, and the height where it begins
@@ -146,19 +170,24 @@ float vnoise2(vec2 p) {
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 `;
-// The colour of the open sky in any direction; the fog takes its colour from the same place, so far slopes melt into the sky
+// The colour of the open sky in any direction; the fog takes its colour from the same place, so far slopes melt into the sky.
+// warm: how much of the sun's side of the sky is counted (1 for the picture; less for the light the sky throws on the
+// snow, so that shade stays the cool answer to the sunlight and the two never mix into one beige).
 export const SKY_GLSL = `
-uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunGlow;
-vec3 skyGrad(vec3 d) {
+uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uAnti; uniform vec3 uSunDir; uniform vec3 uSunGlow;
+vec3 skyGradK(vec3 d, float warm) {
   float h = clamp(d.y, 0.0, 1.0);
-  // Warm toward the sun, cool and a little violet on the far side: the horizon is never one flat colour
   float toward = dot(d.xz, uSunDir.xz) / (length(d.xz) * length(uSunDir.xz) + 0.001) * 0.5 + 0.5;
-  vec3 hz = mix(mix(uHorizon, uZenith * 1.8, 0.55), uHorizon, toward * toward);
-  vec3 c = mix(hz, uZenith, pow(h, 0.4));
+  float lobe = pow(toward, 5.0) * warm;
+  vec3 hz = mix(uAnti, uHorizon, lobe);
+  vec3 md = mix(mix(uAnti, uZenith, 0.5), uMid, lobe);
+  float k = pow(h, 0.42);
+  vec3 c = mix(mix(hz, md, smoothstep(0.0, 0.55, k)), uZenith, smoothstep(0.38, 1.0, k));
   float s = max(dot(d, uSunDir), 0.0);
-  c += uSunGlow * (pow(s, 5.0) * 0.3 * (1.0 - h) + pow(s, 40.0) * 0.55 + pow(s, 420.0) * 2.0);
+  c += uSunGlow * warm * (pow(s, 5.0) * 0.3 * (1.0 - h) + pow(s, 40.0) * 0.55 + pow(s, 420.0) * 2.0);
   return c;
 }
+vec3 skyGrad(vec3 d) { return skyGradK(d, 1.0); }
 `;
 const V_HEAD = "varying vec3 vWPos;\nvarying vec3 vWN;\n";
 const V_BODY = `#include <begin_vertex>

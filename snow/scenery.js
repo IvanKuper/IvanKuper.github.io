@@ -1,7 +1,7 @@
 // What stands on the mountain: forests in three levels of detail, boulders, cabins with warm windows and the lodge.
 // Everything is planted once from a fixed random seed, so the mountain is the same on every visit.
 import * as THREE from "three";
-import { RUN, END, pathX, height, groundNormal, baseY, noise2, makeRand, makeBatch, snowy, patch, breathe, clamp } from "./core.js";
+import { RUN, END, pathX, height, groundNormal, baseY, noise2, makeRand, makeBatch, snowy, patch, breathe, clamp, U } from "./core.js";
 
 export const LIFT_OFF = -32; // the chairlift runs this far left of the run
 export const LODGE = { d: END + 26, x: pathX(END + 26) + 15, turn: -0.6 };
@@ -9,6 +9,88 @@ export const LODGE = { d: END + 26, x: pathX(END + 26) + 15, turn: -0.6 };
 export const CABINS = [[250, -40, 0.85, 0.5], [520, 27, 0.9, 0.4], [700, 36, 0.85, -0.5], [930, -52, 0.95, -0.3], [1130, 31, 0.9, 0.3], [END - 40, 31, 1, 0.3], [END + 4, -24, 0.9, -0.4], [END + 12, 44, 1.1, 0.8], [END + 52, -22, 1, 0.2], [END + 64, 34, 0.85, -0.6], [END + 86, -40, 1, 0.5]]
   .map(([d, o, s, r]) => ({ d, x: pathX(d) + o, s, r }));
 
+// A fir worth standing next to. Whorls of separate boughs leave the trunk, droop under their load and lift again at the
+// tip; each has a dark fringe of needles, and on each lies a pillow of snow that is its own smooth piece, so the line
+// between white and green is the edge of a shape and not a pattern. A dark core keeps the tree dense, the trunk shows
+// below the lowest boughs. lod 2: beside the rider. lod 1: the same tree, bough for bough, in a third of the triangles.
+// lod 0: a plain tree for the woods further back (every bough two flat pieces).
+const fir = (rand, { h, r, tiers, boughs, droop = 0.4, lod = 2 }) => {
+  const pos = [], col = [], snow = [], idx = [];
+  const put = (x, y, z, c, k = 1, white = 0) => (pos.push(x, y, z), col.push(c[0] * k, c[1] * k, c[2] * k), snow.push(white), pos.length / 3 - 1);
+  const DEEP = [0.022, 0.075, 0.055], LEAF = [0.05, 0.17, 0.105], TIP = [0.085, 0.24, 0.13], BARK = [0.13, 0.09, 0.065], WHITE = [1, 1, 1];
+  const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  // A strip of rings: ring = [centre x, y, z, across x, z, half width, sag of the edges, lift of the middle, shade].
+  // round: two more points on every ring, so the strip is a soft dome across and not a roof with a ridge.
+  const strip = (rings, colour, white, zig = 0, round = false) => {
+    const across = round ? [[-1, 0], [-0.62, 0.74], [0, 1], [0.62, 0.74], [1, 0]] : [[-1, 0], [0, 1], [1, 0]];
+    const at = rings.map(([x, y, z, ax, az, w, sag, lift, shade], i) => {
+      const out = 1 + (i % 2 ? zig : 0); // every second pair of edge points sticks out and hangs: the fringe
+      const c = colour(i / (rings.length - 1));
+      return across.map(([k, up]) => put(x + ax * w * k * (up ? 1 : out), y + (lift + sag) * up - sag * (up ? 1 : out), z + az * w * k * (up ? 1 : out), c, shade * (up ? 0.9 + 0.1 * up : white ? 0.9 : 0.8), white));
+    });
+    for (let i = 0; i < at.length - 1; i++)
+      for (let j = 0; j < across.length - 1; j++) idx.push(at[i][j], at[i + 1][j], at[i][j + 1], at[i][j + 1], at[i + 1][j], at[i + 1][j + 1]);
+  };
+  const US = [[0.08, 0.55, 1], [0.08, 0.5, 0.84, 1], [0.06, 0.34, 0.62, 0.86, 1]][lod], CAP = [[0.05, 0.5, 0.92], [0.05, 0.4, 0.92], [0.03, 0.22, 0.5, 0.76, 0.92]][lod];
+  let lowest = h;
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const y0 = h * (0.15 + 0.74 * f ** 0.92), R = r * (1 - f) ** 0.82 * (0.9 + rand() * 0.2) + r * 0.1;
+    const n = Math.max(4, Math.round(boughs * (1 - f * 0.45)));
+    const turn = rand() * 6.28, sag = droop * (1 - f * 1.15); // the upper boughs reach up, the lower ones hang
+    lowest = Math.min(lowest, y0);
+    for (let j = 0; j < n; j++) {
+      const a = turn + ((j + (rand() - 0.5) * 0.5) / n) * Math.PI * 2, len = R * (0.82 + rand() * 0.3), wide = len * (lod ? 0.3 : 0.42) * (0.85 + rand() * 0.3);
+      const ox = Math.cos(a), oz = Math.sin(a), ax = -oz, az = ox, hang = sag * (0.8 + rand() * 0.4);
+      const shade = 0.72 + 0.28 * f + (rand() - 0.5) * 0.12; // darker low in the tree, where less sky reaches
+      const loaded = rand() < 0.9, thick = len * (0.085 + rand() * 0.05), cover = 0.74 + rand() * 0.14;
+      const line = US.map((u) => {
+        const y = y0 + len * 0.12 - hang * len * u ** 1.5 + len * 0.1 * Math.max(0, (u - 0.7) / 0.3) ** 2;
+        const w = wide * Math.sin(Math.PI * (0.12 + 0.88 * u)) ** 0.75 * (u < 1 ? 1 : 0.05);
+        return [ox * len * u, y, oz * len * u, ax, az, w, u];
+      });
+      if (!lod) {
+        // Two flat kites: the bough, and the snow on it
+        const [p0, p1, p2] = line;
+        for (const [k, up, c, white] of [[1, 0, mix(LEAF, TIP, 0.4), 0], [cover, thick * 0.8, WHITE, 1]]) {
+          if (white && !loaded) continue;
+          const i0 = put(p0[0], p0[1] + up, p0[2], c, shade * 0.7, white), i1 = put(p1[0] - ax * p1[5] * k, p1[1] + up - p1[5] * 0.3, p1[2] - az * p1[5] * k, c, shade * 0.85, white);
+          const i2 = put(p1[0] + ax * p1[5] * k, p1[1] + up - p1[5] * 0.3, p1[2] + az * p1[5] * k, c, shade * 0.85, white), i3 = put(p0[0] + (p2[0] - p0[0]) * (white ? 0.93 : 1), p2[1] + up, p0[2] + (p2[2] - p0[2]) * (white ? 0.93 : 1), c, shade, white);
+          idx.push(i0, i1, i2, i1, i3, i2);
+        }
+        continue;
+      }
+      strip(line.map(([x, y, z, bx, bz, w, u]) => [x, y, z, bx, bz, w, w * 0.42, w * 0.1, shade * (0.55 + 0.45 * u)]), (k) => mix(LEAF, TIP, k * k), 0, lod > 1 ? 0.3 : 0.15);
+      if (!loaded) continue;
+      // The load of snow on this bough: narrower and shorter than the bough, thick in the middle, closed at both ends
+      const cap = CAP.map((v) => {
+        const u = v * 0.97, k = line.findIndex((p) => p[6] >= u), p0 = line[Math.max(k - 1, 0)], p1 = line[Math.max(k, 0)], m = k > 0 ? (u - p0[6]) / (p1[6] - p0[6]) : 0;
+        // (the middle line of the bough at u, as the fine tree has it: a plain tree must not lose its snow into the bough)
+        const y = y0 + len * 0.12 - hang * len * u ** 1.5 + len * 0.1 * Math.max(0, (u - 0.7) / 0.3) ** 2;
+        const bulge = Math.sin(Math.PI * Math.min(1, v * 1.04)) ** 0.55;
+        const w = wide * Math.sin(Math.PI * (0.12 + 0.88 * u)) ** 0.75 * cover * bulge;
+        return [p0[0] + (p1[0] - p0[0]) * m, y + w * 0.08, p0[2] + (p1[2] - p0[2]) * m, ax, az, w, w * 0.3, thick * bulge + w * 0.12, 1];
+      });
+      strip(cap, () => WHITE, 1, 0, lod > 1);
+    }
+  }
+  // The dense dark middle of the tree, the leader with its own cap of snow, and the trunk
+  const ringOf = (y, rad, n, c, k, white = 0) => Array.from({ length: n }, (_, j) => put(Math.cos((j / n) * 6.2832) * rad, y, Math.sin((j / n) * 6.2832) * rad, c, k, white));
+  const tube = (a, b) => a.forEach((p, j) => idx.push(p, b[(j + 1) % b.length], a[(j + 1) % a.length], p, b[j], b[(j + 1) % b.length]));
+  const N = [4, 5, 8][lod];
+  tube(ringOf(lowest - r * 0.1, r * 0.5, N, DEEP, 0.8), ringOf(h * 0.55, r * 0.3, N, DEEP, 1));
+  tube(ringOf(h * 0.55, r * 0.3, N, DEEP, 1), ringOf(h * 0.93, r * 0.05, N, LEAF, 1));
+  if (lod) tube(ringOf(h * 0.9, r * 0.1, N, TIP, 1), ringOf(h * 1.02, 0.01, N, TIP, 1.1));
+  tube(ringOf(h * 0.955, r * 0.085, N, WHITE, 0.93, 1), ringOf(h * 1.035, 0.012, N, WHITE, 1, 1));
+  tube(ringOf(-0.8, r * 0.085, lod ? 6 : 3, BARK, 0.8), ringOf(lowest + r * 0.2, r * 0.05, lod ? 6 : 3, BARK, 1));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("aSnow", new THREE.Float32BufferAttribute(snow, 1));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+};
 // A conifer: tiers of drooping branches around a trunk. Snow is added by the material wherever a branch faces the sky.
 const conifer = (rand, { h, r, tiers, lobes, droop = 0.34 }) => {
   const pos = [], col = [], idx = [];
@@ -86,43 +168,60 @@ export async function makeScenery(scene, { small, bake }) {
 
   // ---- Forest ----
   const pine = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), "pine", 0.1, 0.55);
-  const kinds = {
-    tall: conifer(rand, { h: 11, r: 2.5, tiers: 7, lobes: 9 }),
-    wide: conifer(rand, { h: 8, r: 3, tiers: 5, lobes: 9, droop: 0.4 }),
-    mid: conifer(rand, { h: 10, r: 2.7, tiers: 4, lobes: 5 }),
-    far: conifer(rand, { h: 10, r: 2.9, tiers: 2, lobes: 3, droop: 0.2 }),
-  };
+  // Firs (see fir above): needles seen from below are dark, snow keeps its own white whatever the tint of the tree,
+  // and against a low sun the fringe of a bough lets a little light through
+  const firMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }), "fir", {
+    uniforms: U,
+    vhead: "attribute float aSnow; varying float vSnow;\n",
+    vert: "vSnow = aSnow;\n",
+    head: "varying float vSnow; uniform vec3 uSunW; uniform vec3 uSparkCol;\n",
+    frag: `{
+      diffuseColor.rgb *= gl_FrontFacing ? 1.0 : 0.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98) * (gl_FrontFacing ? 1.0 : 0.8), vSnow);
+      roughnessFactor = mix(roughnessFactor, 0.88, vSnow);
+    }`,
+    final: `{
+      vec3 vd = normalize(cameraPosition - vWPos);
+      outgoingLight += uSparkCol * diffuseColor.rgb * pow(max(-dot(vd, uSunW), 0.0), 4.0) * mix(0.05, 0.02, vSnow);
+    }`,
+  });
+  // Two shapes beside the piste, each in three weights (see fir), one plain shape for the woods beyond
+  const shapes = { tall: { h: 11, r: 2.5, tiers: 9, boughs: 8 }, wide: { h: 8.2, r: 3, tiers: 7, boughs: 9, droop: 0.46 } };
+  const kinds = { mid: fir(rand, { h: 10, r: 2.7, tiers: 5, boughs: 4, lod: 0 }), far: conifer(rand, { h: 10, r: 2.9, tiers: 2, lobes: 3, droop: 0.2 }) };
+  for (const [name, shape] of Object.entries(shapes))
+    kinds[name] = [fir(makeRand(name.length), { ...shape, tiers: 5, boughs: 5, lod: 0 }), fir(makeRand(name.length * 7), { ...shape, lod: 1 }), fir(makeRand(name.length * 7), { ...shape, lod: 2 })];
+  const HERO = small ? 26 : 36; // within this many metres of the middle of the run a tree can get its fine shape
   const BAND = 230, D0 = -210;
-  const bands = Array.from({ length: Math.ceil((RUN + 450) / BAND) }, () => ({ tall: [], wide: [], mid: [] }));
-  const farTrees = [];
+  const bands = Array.from({ length: Math.ceil((RUN + 450) / BAND) }, () => []);
+  const nearTrees = { tall: [], wide: [] }, farTrees = [];
   const m = new THREE.Object3D();
   const tint = new THREE.Color();
-  const tree = (x, d, s, list) => {
+  const tree = (x, d, s, list, hero = false) => {
     m.position.set(x, height(x, d) - 0.25, -d);
     m.rotation.set(0, rand() * 6.28, 0);
     m.scale.set(s, s * (0.85 + rand() * 0.4), s);
     m.updateMatrix();
     const g = 0.7 + rand() * 0.6;
-    list.push({ matrix: m.matrix.clone(), tint: tint.setRGB(g * (0.85 + rand() * 0.3), g, g * (0.8 + rand() * 0.4)).clone() });
+    list.push({ matrix: m.matrix.clone(), tint: tint.setRGB(g * (0.85 + rand() * 0.3), g, g * (0.8 + rand() * 0.4)).clone(), d, hero });
   };
-  const plant = async (count, lo, hi, pick, shade) => {
+  const plant = async (count, lo, hi, nearRow) => {
     for (let i = 0; i < count; i++) {
       if (i % 60 === 0) await breathe();
       const d = D0 + rand() * (RUN + 440);
-      const dx = (rand() < 0.5 ? -1 : 1) * (lo + Math.pow(rand(), 1.35) * (hi - lo));
+      const s = 0.6 + rand() * 0.85;
+      const kind = nearRow ? (rand() < 0.6 ? "tall" : "wide") : "mid";
+      // (no bough reaches over the piste: the lens rides there, and a tree it passes through is a green wall)
+      const dx = (rand() < 0.5 ? -1 : 1) * Math.max(lo + Math.pow(rand(), 1.35) * (hi - lo), nearRow ? 13.2 + shapes[kind].r * s : 0);
       const x = pathX(d) + dx;
       // Woods and clearings: fewer trees where the forest map is thin, always a few lone ones by the piste
       const wood = noise2(x * 0.011 + 40, d * 0.011) + 0.25 * noise2(x * 0.05, d * 0.05);
       if (wood < (Math.abs(dx) < 34 ? 0.56 : 0.42) || !clear(x, d)) continue;
-      const s = 0.6 + rand() * 0.85;
-      const kind = pick();
-      tree(x, d, s, bands[clamp(Math.floor((d - D0) / BAND), 0, bands.length - 1)][kind]);
-      if (shade) bake.shadow(x, d, kinds[kind].boundingBox.max.y * s, 3.2 * s, 0.4);
+      tree(x, d, s, nearRow ? nearTrees[kind] : bands[clamp(Math.floor((d - D0) / BAND), 0, bands.length - 1)], Math.abs(dx) < HERO);
+      bake.shadow(x, d, (nearRow ? shapes[kind].h : 10) * 1.03 * s, 3.2 * s, 0.4);
     }
   };
-  for (const g of Object.values(kinds)) g.computeBoundingBox();
-  await plant(small ? 450 : 1500, 15.5, 62, () => (rand() < 0.6 ? "tall" : "wide"), true);
-  await plant(small ? 1100 : 4000, 60, 255, () => "mid", true);
+  await plant(small ? 450 : 1500, 15.5, 62, true);
+  await plant(small ? 1100 : 4000, 60, 255, false);
   // The far slopes: thousands of small trees up to the tree line, thinning out where it gets steep
   const n3 = new THREE.Vector3();
   for (let i = 0, want = small ? 2600 : 7500; i < want; i++) {
@@ -132,24 +231,52 @@ export async function makeScenery(scene, { small, bake }) {
     if (y - baseY(d) > 340 + 120 * noise2(x * 0.004, d * 0.004) || groundNormal(x, d, n3, 6).y < 0.74 || noise2(x * 0.006 + 9, d * 0.006) < 0.32) continue;
     tree(x, d, 0.8 + rand() * 0.9, farTrees);
   }
-  const forest = (geo, list, cast) => {
+  const forest = (geo, list, cast, material = firMat) => {
     if (!list.length) return null;
-    const mesh = new THREE.InstancedMesh(geo, pine, list.length);
+    const mesh = new THREE.InstancedMesh(geo, material, list.length);
     list.forEach((t, i) => (mesh.setMatrixAt(i, t.matrix), mesh.setColorAt(i, t.tint)));
     mesh.castShadow = cast;
     mesh.receiveShadow = cast;
     scene.add(mesh);
     return mesh;
   };
-  const casters = [];
-  bands.forEach((b, i) => {
-    for (const kind of ["tall", "wide"]) {
-      const mesh = forest(kinds[kind], b[kind], true);
-      if (mesh) casters.push({ mesh, d: D0 + (i + 0.5) * BAND });
+  const woods = bands.map((list) => forest(kinds.mid, list, false)).filter(Boolean);
+  woods.push(forest(kinds.far, farTrees, false, pine));
+  const full = woods.map((mesh) => mesh.count);
+  // The trees beside the piste change weight as the rider comes by: the fine shape for those he passes, the same tree in
+  // fewer triangles a little further on, the plain shape for the rest of the valley. Four lists per shape, filled again
+  // every dozen metres; only the first two throw real shadows (the rest have theirs painted on the snow).
+  let AHEAD = small ? 55 : 80, FAR = small ? 200 : 300;
+  const pools = Object.entries(nearTrees).map(([name, list]) => ({
+    list,
+    meshes: [[2, true], [1, true], [1, false], [0, false]].map(([lod, cast]) => {
+      const mesh = new THREE.InstancedMesh(kinds[name][lod], firMat, list.length || 1);
+      mesh.setColorAt(0, tint);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.castShadow = mesh.receiveShadow = cast;
+      scene.add(mesh);
+      return mesh;
+    }),
+  }));
+  let sortedAt = 1e9;
+  const sortTrees = (d) => {
+    if (Math.abs(d - sortedAt) < 12) return;
+    sortedAt = d;
+    for (const { list, meshes } of pools) {
+      const n = [0, 0, 0, 0];
+      for (const t of list) {
+        const dd = t.d - d;
+        const k = dd > -60 && dd < AHEAD ? (t.hero && dd > -25 ? 0 : 1) : dd > -60 && dd < FAR ? 2 : 3;
+        meshes[k].setMatrixAt(n[k], t.matrix);
+        meshes[k].setColorAt(n[k]++, t.tint);
+      }
+      meshes.forEach((mesh, k) => {
+        mesh.count = n[k];
+        mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+      });
     }
-    forest(kinds.mid, b.mid, false);
-  });
-  forest(kinds.far, farTrees, false);
+  };
   await breathe();
 
   // ---- Boulders, each under its own cap of snow ----
@@ -166,7 +293,7 @@ export async function makeScenery(scene, { small, bake }) {
       list.push({ matrix: m.matrix.clone(), tint: tint.setScalar(0.8 + rand() * 0.4).clone() });
       bake.shadow(x, d, s * 1.2, s * 2.6, 0.45);
     }
-    forest(geo, list, true).material = stoneMat;
+    forest(geo, list, true, stoneMat);
   }
   await breathe();
 
@@ -248,11 +375,20 @@ export async function makeScenery(scene, { small, bake }) {
 
   return {
     smokeFrom, clear,
-    // Windows glow a little by day and strongly at dusk; only the trees close to the rider cast real shadows
+    // Windows glow a little by day and strongly at dusk; the trees beside the rider take their fine shape
     update(d, lamp) {
       glow.emissiveIntensity = 0.5 + lamp * 5.5;
       bulbs.emissiveIntensity = 0.3 + lamp * 9;
-      for (const c of casters) c.mesh.castShadow = Math.abs(c.d - d) < BAND / 2 + 75;
+      sortTrees(d);
+    },
+    // A slower machine (a lower quality tier, see post.js) draws fewer triangles: the fine trees end closer to the rider
+    // and the woods further back are thinned out (their lists are in no order, so any first part of one is an even thinning)
+    setDetail(tier) {
+      const k = small ? 1 : [1, 0.85, 0.65, 0.65, 0.5][tier] ?? 0.5;
+      AHEAD = (small ? 55 : 80) * k;
+      FAR = (small ? 200 : 300) * k;
+      woods.forEach((mesh, i) => (mesh.count = Math.round(full[i] * (0.4 + 0.6 * k))));
+      sortedAt = 1e9;
     },
   };
 }

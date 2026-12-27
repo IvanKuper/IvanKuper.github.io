@@ -146,7 +146,9 @@ export function makeSound() {
       if (e.type === "land") {
         burst(300, 0.25 + e.power * 0.5, 0.35);
         tone("sine", 95, ctx.currentTime, 0.004, 0.25 + e.power * 0.3, 0, 0.22, fx);
-      } else if (e.type === "star") {
+        if (e.grade === 2) bell([81, 88], 0.07, 0.07); // a perfect landing rings
+      } else if (e.type === "flow") bell([NOTES[Math.min(e.link + 2, NOTES.length - 1)]], 0, 0.035); // each linked carve a step higher, very softly
+      else if (e.type === "star") {
         // Stars caught one after another climb the scale
         streak = ctx.currentTime - streakAt < 4 ? Math.min(streak + 1, NOTES.length - 1) : 0;
         streakAt = ctx.currentTime;

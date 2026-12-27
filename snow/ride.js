@@ -34,42 +34,73 @@ const BIG = reduceMotion
 const HERO_TRICK = reduceMotion ? { name: "Big air" } : { name: "Backflip Indy", flip: -1, grab: 1, kind: 0 };
 const SMALL = reduceMotion ? [{ name: "Ollie" }] : [{ name: "Ollie" }, { name: "Nose grab", grab: 1, kind: 2 }, { name: "Shifty", shifty: 1 }];
 const GRABS = ["Indy", "Method", "Nose grab"];
+// The stops where the rider waits on his heel edge, facing the valley (the rest poses themselves are in rider.js)
+const HEEL = [0, 1, 0, 1, 0, 1, 0, 0];
 
 // world: kicks [{d, o}], rails [{d, o, turn, name, ridden}], stars {d, o, h, got}, flags [{d, o, got}], gates [d], rest [d: where the rider stops at each card]  (d < 0: not on the slope)
 export function makeRide(world, t0) {
   const events = [];
   const emit = (type, data) => events.push({ type, ...data });
-  const run = { score: 0, pot: 0, mult: 0, timer: 0, stars: 0, tricks: 0, gates: 0, best: 0, time: 0, falls: 0 };
+  const run = { score: 0, pot: 0, mult: 0, timer: 0, stars: 0, tricks: 0, gates: 0, best: 0, time: 0, falls: 0, carves: 0 };
   const s = {
     mode: "tour", tt: t0, d: distAt(t0), x: pathX(distAt(t0)), off: 0, vo: 0, vd: 0, speed: 0, th: 0, turn: 0, auto: reduceMotion ? 0 : 1,
     air: 0, vy: 0, airborne: false, airT: 0, airDur: 1, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0, kind: 0,
-    trick: null, rail: null, hero: false, pump: 0, slide: 0, squash: 0, fall: 0, stop: 1, skid: 0, edge: 0, edgeT: 0, yaw: 0, yawT: 0, ramp: 0, tuck: 0,
+    trick: null, live: "", rail: null, hero: false, pump: 0, slide: 0, squash: 0, fall: 0, stop: 1, skid: 0, edge: 0, edgeT: 0, yaw: 0, yawT: 0, ramp: 0, tuck: 0,
     pos: new THREE.Vector3(), quat: new THREE.Quaternion(), ground: new THREE.Quaternion(), resting: false,
-    pose: { crouch: 0.2, edge: 0, lean: 0, turn: 0, air: 0, grab: 0, kind: 0, tuck: 0, sit: 0, rest: 1, time: 0 },
+    spot: 0, idleT: 0, // the stop he stands at (or stood at last), and for how many seconds
+    pose: { crouch: 0.2, edge: 0, lean: 0, turn: 0, air: 0, grab: 0, kind: 0, tuck: 0, sit: 0, rest: 1, idle: 0, idleT: 0, time: 0 },
     run, events,
   };
-  let steerT = 0, manual = 0, bigN = 0, smallN = 0, gateN = 0, time = 0, lastT = t0, lockUp = false, lockDown = false, charge = 0, lastSide = 0;
+  let steerT = 0, manual = 0, bigN = 0, smallN = 0, gateN = 0, time = 0, lastT = t0, lockUp = false, lockDown = false, charge = 0, lastSide = 0, link = 0, linkAt = -9;
   // On the big ramp the air is slow at the top of the arc: a long moment to hang there
   const pull = (vy, hero) => GRAVITY * (hero ? 1 - 0.62 * Math.exp(-((vy / 4) ** 2)) : 1);
 
+  // A combo grows by variety: every trick it has not seen yet lifts the multiplier, the same one again is worth half
+  // each time and lifts nothing. (In the tour a trick is only a name over the rider.)
+  const seen = new Map();
+  let bridged = 0; // carves since the last trick: each buys the combo less time than the one before
   const award = (name, points) => {
     run.tricks++;
     if (s.mode === "free") {
+      const kind = name.replace(/^(Perfect|Sketchy) /, ""), times = seen.get(kind) || 0;
+      seen.set(kind, times + 1);
+      points = Math.round((points * 0.5 ** times) / 10) * 10;
       run.pot += points;
-      run.mult = Math.min(run.mult + 1, 9);
+      if (!times) run.mult = Math.min(run.mult + 1, 9);
       run.best = Math.max(run.best, run.mult);
       run.timer = 3.6;
+      bridged = 0;
     }
     emit("trick", { name, points });
+  };
+  // A carve held on its edge and let go into the next one. It pays at once, a little more for every turn linked to the
+  // one before; it keeps a running combo alive toward the next ramp, and by itself lifts the multiplier as far as x2.
+  // (it buys the combo a little more than a second, so good turns carry it to the next ramp but not down the whole mountain)
+  const flow = (points) => {
+    run.carves++;
+    if (run.mult < 2) (run.mult++), (run.best = Math.max(run.best, run.mult));
+    const gain = points * Math.min(run.mult, 3);
+    run.score += gain;
+    run.timer = Math.min(3.6, Math.max(run.timer, 1.4) + 1.2 * 0.8 ** bridged++);
+    emit("flow", { points: gain, link });
+  };
+  // What the rider has turned so far, in words: "Backflip Backside 360 Indy"
+  const nameOf = (halves, flips, grab) => {
+    const names = [];
+    if (flips) names.push((Math.abs(flips) > 1 ? "Double " : "") + (flips > 0 ? "Frontflip" : "Backflip"));
+    if (halves) names.push((halves > 0 ? "Frontside " : "Backside ") + Math.abs(halves) * 180);
+    if (grab) names.push(GRABS[s.kind]);
+    return names.join(" ");
   };
   const bank = () => {
     if (run.pot) emit("bank", { gain: run.pot * Math.max(1, run.mult) });
     run.score += run.pot * Math.max(1, run.mult);
-    run.pot = run.mult = run.timer = 0;
+    run.pot = run.mult = run.timer = bridged = 0;
+    seen.clear();
   };
   // big: true = off a ramp, false = a hop on the snow, null = a plain drop with no trick
   const launch = (v, from, big, hero = false) => {
-    Object.assign(s, { airborne: true, air: from, vy: v, airT: 0, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0, hero });
+    Object.assign(s, { airborne: true, air: from, vy: v, airT: 0, spin: 0, flip: 0, cork: 0, spinV: 0, flipV: 0, grab: 0, grabbed: 0, hero, live: "" });
     s.airDur = 0;
     for (let y = from, vy = v; y > 0 || vy > 0; s.airDur += 0.01) (vy -= pull(vy, hero) * 0.01), (y += vy * 0.01);
     s.trick = s.mode === "free" || big === null ? null : hero ? HERO_TRICK : big ? BIG[bigN++ % BIG.length] : SMALL[smallN++ % SMALL.length];
@@ -82,25 +113,32 @@ export function makeRide(world, t0) {
     s.air = lift;
     const power = clamp(-s.vy / 10, 0, 1);
     s.squash = Math.max(s.squash, power);
-    let clean = true;
+    let clean = true, grade = 1;
     if (s.mode === "free") {
       const halves = Math.round(s.spin / Math.PI), flips = Math.round(s.flip / TAU);
-      clean = Math.abs(s.spin - halves * Math.PI) < 0.95 && Math.abs(s.flip - flips * TAU) < 1.15;
+      const offSpin = Math.abs(s.spin - halves * Math.PI), offFlip = Math.abs(s.flip - flips * TAU);
+      clean = offSpin < 0.95 && offFlip < 1.15;
       if (clean) {
-        const names = [];
-        let points = 0;
-        if (flips) names.push((Math.abs(flips) > 1 ? "Double " : "") + (flips > 0 ? "Frontflip" : "Backflip")), (points += 500 * Math.abs(flips));
-        if (halves) names.push((halves > 0 ? "Frontside " : "Backside ") + Math.abs(halves) * 180), (points += 100 * Math.abs(halves));
-        if (s.grabbed > 0.25) names.push(GRABS[s.kind]), (points += 150 + Math.round(s.grabbed * 20) * 10);
-        if (!names.length && s.airT > 0.95) names.push("Big air"), (points += Math.round(s.airT * 6) * 10);
-        if (names.length) award(names.join(" "), points);
+        let name = nameOf(halves, flips, s.grabbed > 0.25);
+        let points = 500 * Math.abs(flips) + 100 * Math.abs(halves) + (s.grabbed > 0.25 ? 150 + Math.round(s.grabbed * 20) * 10 : 0);
+        if (!name && s.airT > 0.95) (name = "Big air"), (points = Math.round(s.airT * 6) * 10);
+        if (name) {
+          // How he came down. Board level and straight: the trick is worth half as much again and the landing gives a push.
+          // Still turning when the snow arrived: he rides it out, for less, and it costs speed.
+          // (and a hand still on the board at the moment of landing is never a perfect one)
+          grade = name !== "Big air" && offSpin < 0.3 && offFlip < 0.36 && s.grab < 0.4 ? 2 : offSpin > 0.66 || offFlip > 0.82 ? 0.5 : 1;
+          if (grade === 2) (points = Math.round(points * 0.15) * 10), (s.speed += 1.3);
+          else if (grade === 0.5) (points = Math.round(points * 0.06) * 10), (s.speed *= 0.85), (s.squash = 1);
+          award((grade === 2 ? "Perfect " : grade === 0.5 ? "Sketchy " : "") + name, points);
+        }
         s.spin -= Math.round(s.spin / TAU) * TAU; // a half turn left over is ridden out as a revert
         s.flip -= flips * TAU;
       } else {
         s.fall = 1.25;
         s.speed *= 0.6;
         s.spin = s.flip = 0;
-        run.pot = run.mult = run.timer = 0;
+        run.pot = run.mult = run.timer = bridged = 0;
+        seen.clear();
         run.falls++;
         emit("fall", {});
       }
@@ -108,9 +146,10 @@ export function makeRide(world, t0) {
       if (s.trick && s.airT / s.airDur > 0.85) award(s.trick.name, 0);
       s.spin = s.flip = s.cork = 0;
     }
+    s.live = "";
     s.grab = 0;
     s.trick = null;
-    emit("land", { power, rail: !!onRail, clean, hero: s.hero });
+    emit("land", { power, rail: !!onRail, clean, grade, hero: s.hero });
     s.hero = false;
   };
 
@@ -184,7 +223,14 @@ export function makeRide(world, t0) {
       const sideNow = Math.abs(s.edge) > 0.3 ? Math.sign(s.edge) : 0;
       if (sideNow && !inp.down && s.fall <= 0) charge = Math.min(1, charge + Math.abs(s.edge) * dt * 1.4);
       if (sideNow && lastSide && sideNow !== lastSide) {
-        if (charge > 0.3) (s.speed += charge * 1.5), (s.pump = charge), emit("pump", { power: charge });
+        if (charge > 0.3) {
+          (s.speed += charge * 1.5), (s.pump = charge), emit("pump", { power: charge });
+          if (v > 8 && !s.rail) {
+            link = run.time - linkAt < 2.8 ? Math.min(link + 1, 5) : 0;
+            linkAt = run.time;
+            flow(Math.round((1 + 2 * charge) * clamp(v / 16, 0.6, 1.5) * (1 + 0.2 * link)) * 10);
+          }
+        }
         charge = 0;
       }
       if (sideNow) lastSide = sideNow;
@@ -277,6 +323,7 @@ export function makeRide(world, t0) {
           if (inp.grab && s.grabbed === 0) s.kind = inp.up && !lockUp ? 2 : inp.steer || (inp.down && !lockDown) ? 1 : 0;
           if (inp.grab) s.grabbed += dt;
           s.grab = damp(s.grab, inp.grab ? 1 : 0, 12, dt);
+          s.live = nameOf(Math.round(s.spin / Math.PI), Math.round(s.flip / TAU), s.grabbed > 0.25);
         }
       } else {
         const p = Math.min(1, s.airT / s.airDur), e = ease(p), tr = s.trick || {};
@@ -329,12 +376,16 @@ export function makeRide(world, t0) {
     // Where the board is and how it lies on the ground
     const still = !isFree && s.speed < 0.9 && !s.airborne && !s.rail;
     s.stop = reduceMotion ? 1 : damp(s.stop, still ? 1 : 0, still ? 3 : 6.5, dt);
+    // Each stop has its own way of waiting. Which one is settled while he is still riding in, so he never changes his mind standing.
+    if (s.stop < 0.3 || first || reduceMotion) s.spot = world.rest.reduce((best, r, i) => (Math.abs(r - d) < Math.abs(world.rest[best] - d) ? i : best), 0);
+    s.idleT = still && !reduceMotion ? s.idleT + dt : 0;
+    const way = HEEL[s.spot % HEEL.length] ? -1 : 1; // +1: toe edge, facing up the hill. -1: heel edge, facing the valley.
     if (!isFree) s.skid = 0;
     s.squash = Math.max(0, s.squash - dt * 2.4);
     s.pump = Math.max(0, s.pump - dt * 3);
     s.slide = damp(s.slide, s.rail ? s.rail.turn : 0, 12, dt);
     const side = s.edge >= 0 ? 1 : -1;
-    s.edge = damp(s.edge, s.edgeT * (s.airborne || s.rail ? 0.25 : 1) * (1 - s.stop) + s.stop * 0.36 + s.skid * 0.45 * side, 7, dt);
+    s.edge = damp(s.edge, s.edgeT * (s.airborne || s.rail ? 0.25 : 1) * (1 - s.stop) + s.stop * 0.36 * way + s.skid * 0.45 * side, 7, dt);
     s.yaw = first ? s.yawT : damp(s.yaw, s.yawT, 10, dt);
     const hx = Math.sin(s.yaw), hd = Math.cos(s.yaw), e = 0.8;
     const sf = (surface(s.x + hx * e, d + hd * e) - surface(s.x - hx * e, d - hd * e)) / (2 * e);
@@ -349,13 +400,15 @@ export function makeRide(world, t0) {
     else s.ground.slerp(q1, 1 - Math.exp(-(s.airborne ? 3.5 : 14) * dt)); // the board follows the ground with a little lag
     first = false;
     // Standing still, the board lies across the slope on its toe edge; braking, it skids sideways
-    s.quat.copy(s.ground).multiply(q1.setFromAxisAngle(YA, -s.stop * 1.22 - s.skid * 0.9 * side)).multiply(q2.setFromAxisAngle(ZA, s.edge * 0.62));
+    s.quat.copy(s.ground).multiply(q1.setFromAxisAngle(YA, -s.stop * 1.22 * way - s.skid * 0.9 * side)).multiply(q2.setFromAxisAngle(ZA, s.edge * 0.62));
     s.pos.set(s.x, height(s.x, d) + s.air + 0.02, -d);
 
     const p = s.pose;
     p.time = time;
     p.edge = s.edge;
     p.rest = s.stop;
+    p.idle = s.spot;
+    p.idleT = s.idleT;
     p.air = s.airborne ? Math.min(1, s.airT * 5) * (1 - s.grab * 0.6) : s.rail ? 0.5 : 0;
     p.grab = s.grab;
     p.kind = s.kind;
@@ -370,7 +423,9 @@ export function makeRide(world, t0) {
   // Switching: Free ride starts where the rider stands and keeps the speed; Tour takes over at the same place
   const setMode = (mode, fresh) => {
     if (fresh) {
-      Object.assign(run, { score: 0, pot: 0, mult: 0, timer: 0, stars: 0, tricks: 0, gates: 0, best: 0, time: 0, falls: 0 });
+      Object.assign(run, { score: 0, pot: 0, mult: 0, timer: 0, stars: 0, tricks: 0, gates: 0, best: 0, time: 0, falls: 0, carves: 0 });
+      link = 0;
+      linkAt = -9;
       world.stars.got.fill(0);
       for (const f of world.flags) f.got = false;
     }

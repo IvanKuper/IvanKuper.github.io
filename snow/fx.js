@@ -230,7 +230,7 @@ export function makeFx(scene, { small }) {
     light(m) {
       // Snow in the shade takes the colour of the sky; snow in the light adds the sun (or the moon) to it
       const direct = (m.lightI * Math.max(m.lightDir.y + 0.2, 0.25)) / Math.PI;
-      light.uDeep.value.copy(m.zen).lerp(m.hor, 0.4).multiplyScalar(0.6);
+      light.uDeep.value.copy(m.zen).lerp(m.anti, 0.4).multiplyScalar(0.6);
       light.uRim.value.copy(m.lightCol).multiplyScalar(direct * 0.9).add(light.uDeep.value);
       light.uCol.value.copy(light.uRim.value);
       light.uGlow.value.copy(m.lightCol).multiplyScalar(m.lightI * 0.3);

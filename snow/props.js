@@ -206,9 +206,11 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
   starMesh.castShadow = true;
   scene.add(starMesh);
   const stars = { d: [], o: [], h: [], got: new Uint8Array(STARS) };
+  const starAt = [];
   for (let i = 0; i < STARS; i++) {
-    stars.d.push(START + 30 + (i / STARS) * (END - START - 60));
-    stars.o.push(Math.round((rand() * 2 - 1) * 4) * 2.5);
+    starAt.push([START + 30 + (i / STARS) * (END - START - 60), Math.round((rand() * 2 - 1) * 4) * 2.5]);
+    stars.d.push(starAt[i][0]);
+    stars.o.push(starAt[i][1]);
     stars.h.push(0);
   }
 
@@ -277,6 +279,13 @@ export async function makeProps(scene, { stops, small, bake, snow }) {
   // open: from which distance on the picture is in view again after each card (phones: once the card has scrolled away)
   const layout = (stopT, sides, open) => {
     const gd = stopT.map((t, i) => distAt(t) + (i === stopT.length - 1 ? 10 : AHEAD)); // (the last gate stands in the yard of the lodge)
+    // No star hangs right in front of the place where the rider stops to read: there it would fill the corner of the
+    // picture or stand behind his shoulder. Such a star moves on toward the gate, and out of his line.
+    starAt.forEach(([d, o], i) => {
+      const r = stopT.map(distAt).find((rest) => d > rest - 3 && d < rest + 12);
+      stars.d[i] = r === undefined ? d : r + 12;
+      stars.o[i] = r === undefined || o ? o : i % 2 ? 2.5 : -2.5;
+    });
     // Ramps, rails and flags stand between two gates, on the stretch where they can be seen
     const from = gd.map((d, i) => Math.max(d, open[i] + 12));
     gates.forEach((g, i) => {
