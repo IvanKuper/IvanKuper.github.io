@@ -131,3 +131,28 @@ test("phone: email, resume, GitHub and LinkedIn are one tap away, every section 
   await expect(page.locator("#menu")).toBeHidden();
   await expect(page.locator("#bizik")).toBeInViewport();
 });
+
+test("Free ride: the key help covers neither the points nor the line that names the place, at any width", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  await page.getByRole("button", { name: /free ride/i }).first().click();
+  await expect(page.locator(".help")).toBeVisible();
+  const hits = [];
+  for (const width of [740, 780, 1024, 1200, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    hits.push(...await page.evaluate((w) => {
+      const place = document.querySelector(".place");
+      const was = place.hidden;
+      place.hidden = false;
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const help = box(".help");
+      const out = [".play", ".place"].filter((q) => {
+        const b = box(q);
+        return help.left < b.right && b.left < help.right && help.top < b.bottom && b.top < help.bottom;
+      }).map((q) => `${w}: ${q}`);
+      place.hidden = was;
+      return out;
+    }, width));
+  }
+  expect(hits).toEqual([]);
+});

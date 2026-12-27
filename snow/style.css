@@ -556,6 +556,7 @@ main { transition: opacity 0.35s; }
 
 /* The bar gets tight below a laptop: fewer pills first, then one mode button (it names the mode you can switch to), then icons */
 @media (max-width: 1260px) { .links .classic { display: none; } }
+@media (max-width: 1240px) { .help { top: auto; bottom: 112px; } } /* no room beside the points: under the rider, above the line that names the place */
 @media (max-width: 1140px) {
   .links .more { display: none; }
   .sound span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
