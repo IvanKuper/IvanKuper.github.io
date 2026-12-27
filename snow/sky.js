@@ -97,7 +97,8 @@ export function makeSky(scene, renderer) {
   const UP = new THREE.Vector3(0, 1, 0);
   const tmp = new THREE.Color();
   // m: the mood of this point of the run (see core.js); focus: where the rider is
-  const apply = (m, focus, now) => {
+  const apply = (m, focus) => {
+    const now = performance.now() / 1000; // a real clock: the clock of the scene stands still with reduced motion
     U.uZenith.value.copy(m.zen);
     U.uHorizon.value.copy(m.hor);
     U.uSunDir.value.copy(m.sunDir);

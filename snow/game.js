@@ -16,7 +16,7 @@ import { makePlay } from "./play.js";
 export async function start({ stops, maxScroll, noWebgl }) {
   const root = document.documentElement;
   const canvas = document.getElementById("scene");
-  let renderer;
+  let renderer, play = null, sfx = null;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   } catch {
@@ -25,6 +25,8 @@ export async function start({ stops, maxScroll, noWebgl }) {
   // The browser took the graphics memory back (common on weak phones): show the plain page, not an empty scene
   canvas.addEventListener("webglcontextlost", () => {
     renderer.setAnimationLoop(null);
+    play?.toTour(); // Free ride hides the cards and holds the page still: give both back
+    sfx?.on(false);
     noWebgl();
   });
   renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search); // asking for shader logs makes the page wait for the graphics driver
@@ -36,8 +38,9 @@ export async function start({ stops, maxScroll, noWebgl }) {
   let small = innerWidth < 720;
   let tier = small ? 2 : 0;
   try {
-    const saved = +(localStorage.getItem("snow-tier") || (localStorage.getItem("snow-lite") === "1" ? 2 : 0));
-    if (saved > tier && saved < TIERS.length) tier = saved;
+    // (for a week only: the slow visit may have been a full computer or a phone saving its battery)
+    const saved = JSON.parse(localStorage.getItem("snow-quality"));
+    if (saved && Date.now() - saved.at < 7 * 864e5 && saved.tier > tier && saved.tier < TIERS.length) tier = saved.tier;
   } catch {}
   // No graphics card at all (software drawing): the lightest tier with fewer pixels, straight away
   const gl = renderer.getContext();
@@ -103,7 +106,7 @@ export async function start({ stops, maxScroll, noWebgl }) {
       return (above > below ? bar + above * 0.56 : innerHeight - below * 0.5) - innerHeight / 2;
     });
     // Phones (cards as wide as the screen): where every card begins and ends on the page, to find the free strip while scrolling
-    spans = boxes.some((c) => c.width > innerWidth * 0.7) ? boxes.map((c) => [c.top + scrollY, c.bottom + scrollY]) : null;
+    spans = stacked ? boxes.map((c) => [c.top + scrollY, c.bottom + scrollY]) : null;
     barH = bar;
     vh = innerHeight;
     // The project board stands on the side the card leaves free
@@ -239,10 +242,9 @@ export async function start({ stops, maxScroll, noWebgl }) {
     trickEl.classList.add("show");
   };
 
-  const play = makePlay({ ride, inp, maxScroll, stops, stopT: () => stopT, showTrick });
+  play = makePlay({ ride, inp, maxScroll, stops, stopT: () => stopT, showTrick });
 
   // Sound is off until the visitor turns it on; music and effects have their own volume
-  let sfx = null;
   const soundBtn = document.getElementById("sound");
   const mixBtn = document.getElementById("mixBtn");
   const mixer = document.getElementById("mixer");
@@ -262,10 +264,16 @@ export async function start({ stops, maxScroll, noWebgl }) {
     openMixer(on); // the two volumes show up with the sound, on any screen
     if (on) for (const [id, kind] of [["volMusic", "music"], ["volFx", "fx"]]) document.getElementById(id).value = Math.round(sfx.volume(kind) * 100);
   });
-  mixBtn.addEventListener("click", () => openMixer(mixer.hidden));
+  let mixKey = false; // opened with the keyboard: then the focus goes back to the button
+  mixBtn.addEventListener("click", (e) => {
+    mixKey = !e.detail;
+    if (e.detail) mixBtn.blur();
+    openMixer(mixer.hidden);
+  });
+  mixer.addEventListener("pointerup", (e) => e.target.blur()); // and the arrows belong to the rider again
   for (const [id, kind] of [["volMusic", "music"], ["volFx", "fx"]]) document.getElementById(id).addEventListener("input", (e) => sfx?.volume(kind, e.target.value / 100));
   addEventListener("pointerdown", (e) => mixer.hidden || e.target.closest("#mixer, #mixBtn") || openMixer(false));
-  addEventListener("keydown", (e) => e.key === "Escape" && !mixer.hidden && (openMixer(false), mixBtn.focus()));
+  addEventListener("keydown", (e) => e.key === "Escape" && !mixer.hidden && (openMixer(false), (mixKey || s.mode !== "free") && mixBtn.focus()));
 
   const mood = {};
   const [camGoal, camPos, lookGoal, look, v3] = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -324,7 +332,7 @@ export async function start({ stops, maxScroll, noWebgl }) {
       for (; lampN < lampD.length && lampD[lampN] < wave; lampN++) if (wave === ran && !first) sfx?.event({ type: "lamp", i: lampN });
     }
     U.uWave.value = wave;
-    sky.apply(mood, s.pos, time);
+    sky.apply(mood, s.pos);
     fx.light(mood);
     fx.carve(s, dt);
     fx.track(s);
@@ -434,7 +442,12 @@ export async function start({ stops, maxScroll, noWebgl }) {
   await breathe();
 
   // Too slow here? Step the quality down, and remember that for the next visit.
-  let probe = 0, probeTime = 0, slowRuns = 0, odd = false;
+  let probe = 0, probeTime = 0, slowRuns = 0, odd = false, before = 0, capped = false;
+  const keepTier = () => {
+    try {
+      localStorage.setItem("snow-quality", JSON.stringify({ tier, at: Date.now() }));
+    } catch {}
+  };
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     // Phones and slow computers draw every second frame while the rider rests, which halves the work and saves battery
@@ -442,16 +455,20 @@ export async function start({ stops, maxScroll, noWebgl }) {
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.05);
     // Every 90 frames: two slow runs in a row (under 40 frames a second) step the quality down
-    if (tier < TIERS.length - 1 && !asked && !(s.resting && tier > 1) && raw < 0.25 && !document.hidden) {
+    if ((tier < TIERS.length - 1 || before) && !asked && !capped && !(s.resting && tier > 1) && raw < 0.25 && !document.hidden) {
       probeTime += raw;
       if (++probe === 90) {
-        slowRuns = probeTime / 90 > 1 / 40 ? slowRuns + 1 : 0;
-        if (slowRuns === 2) {
+        const mean = probeTime / 90;
+        slowRuns = mean > 1 / 40 ? slowRuns + 1 : 0;
+        if (!slowRuns) before = 0;
+        else if (slowRuns === 2) {
           slowRuns = 0;
-          setTier(tier + 1);
-          try {
-            localStorage.setItem("snow-tier", tier);
-          } catch {}
+          // Still about 30 frames a second after a step down: the device holds the rate itself (battery saving), the
+          // drawing is not what is slow. Take the better picture back and stop measuring.
+          if (before && mean < 1 / 27 && mean > before * 0.92) (capped = true), setTier(tier - 1);
+          else if (tier < TIERS.length - 1) (before = mean), setTier(tier + 1);
+          else before = 0;
+          keepTier();
         }
         probe = probeTime = 0;
       }
@@ -466,4 +483,5 @@ export async function start({ stops, maxScroll, noWebgl }) {
     frame(dt, raw);
     root.dataset.scene = "ready";
   });
+  return play;
 }

@@ -66,10 +66,18 @@
           <span>Sound off</span>
         </button>
         <button class="pill mix" id="mixBtn" type="button" aria-expanded="false" aria-controls="mixer" hidden>Volume</button>
+        <div class="mixer" id="mixer" role="group" aria-label="Volume" hidden>
+          <label>Music <input type="range" id="volMusic" min="0" max="100" value="55" /></label>
+          <label>Effects <input type="range" id="volFx" min="0" max="100" value="75" /></label>
+        </div>
         <button class="pill" id="menuBtn" type="button" aria-expanded="false" aria-controls="menu">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
           <span>Projects</span>
         </button>
+        <nav class="menu" id="menu" aria-label="All sections" hidden>
+          <ol id="menuList"></ol>
+          <p><a href="cases/index.html">All case studies</a> · <a href="classic.html">The classic site</a></p>
+        </nav>
       </div>
       <nav class="links" aria-label="Quick links">
         <a href="https://github.com/IvanKuper" target="_blank" rel="noopener">GitHub</a>
@@ -79,14 +87,6 @@
         <a class="more classic" href="classic.html">Classic site</a>
         <a class="mail" href="mailto:IvanKuper7@gmail.com">Email me</a>
       </nav>
-      <nav class="menu" id="menu" aria-label="All sections" hidden>
-        <ol id="menuList"></ol>
-        <p><a href="cases/index.html">All case studies</a> · <a href="classic.html">The classic site</a></p>
-      </nav>
-      <div class="mixer" id="mixer" role="group" aria-label="Volume" hidden>
-        <label>Music <input type="range" id="volMusic" min="0" max="100" value="55" /></label>
-        <label>Effects <input type="range" id="volFx" min="0" max="100" value="75" /></label>
-      </div>
       <div class="progress" aria-hidden="true"><i id="progress"></i></div>
     </header>
 

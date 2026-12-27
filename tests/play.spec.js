@@ -156,3 +156,71 @@ test("Free ride: the key help covers neither the points nor the line that names 
   }
   expect(hits).toEqual([]);
 });
+
+const ride = async (page) => {
+  await page.locator("[data-mode=free]:visible").first().click();
+  await expect(page.locator("html.free")).toBeAttached();
+};
+
+test("Free ride: losing the graphics context gives the cards and the scrolling back", async ({ page }) => {
+  await open(page);
+  await ride(page);
+  await page.evaluate(() => document.getElementById("scene").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await expect(page.locator("html.no-webgl")).toBeAttached();
+  await expect(page.locator("html.free")).toHaveCount(0);
+  await expect(page.locator("main")).toBeVisible();
+  const before = await page.evaluate(() => scrollY);
+  await page.mouse.move(400, 400);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 100);
+});
+
+test("Free ride: Escape closes the open menu or volume first, and only then ends the ride", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await ride(page);
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#menu")).toBeHidden();
+  await expect(page.locator("html.free")).toBeAttached();
+  await page.locator("#sound").click();
+  await expect(page.locator("#mixer")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#mixer")).toBeHidden();
+  await expect(page.locator("html.free")).toBeAttached();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html.free")).toHaveCount(0);
+});
+
+test("keyboard: Tab goes from the Projects button straight into its menu", async ({ page }) => {
+  await open(page);
+  await page.locator("#menuBtn").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => !!document.activeElement.closest("#menu"))).toBe(true);
+});
+
+test("a menu link brings the whole project card into view, buttons included", async ({ page }) => {
+  for (const [width, height] of [[1440, 900], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    for (const id of ["greece", "sushi", "storm", "bizik"]) {
+      await page.evaluate((h) => document.querySelector(h).scrollIntoView({ behavior: "instant" }), "#" + id);
+      const card = await page.locator(`#${id} .card`).boundingBox();
+      const last = await page.locator(`#${id} .card .btn`).last().boundingBox();
+      expect(card.y, `${id} ${width}`).toBeGreaterThan(55);
+      expect(last.y + last.height, `${id} ${width}`).toBeLessThanOrEqual(height);
+    }
+  }
+});
+
+test("Free ride pressed while the mountain is still being built starts when it is ready", async ({ page }) => {
+  let go;
+  const wait = new Promise((r) => (go = r));
+  await page.route("**/snow/game.js", async (route) => (await wait, route.continue()));
+  await page.goto("/", { waitUntil: "commit" });
+  await page.locator(".play-hint [data-mode=free]").click();
+  go();
+  await expect(page.locator("html.free")).toBeAttached({ timeout: 45_000 });
+});

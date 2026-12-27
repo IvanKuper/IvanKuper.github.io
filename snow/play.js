@@ -10,8 +10,9 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
   const [modes, board, pts, combo, kmh, bestEl, place, stopHere, help, pad, sayEl, summary] = ["modes", "play", "pts", "combo", "kmh", "best", "place", "stopHere", "help", "pad", "say", "summary"].map($);
-  const off = { frame() {}, event() {}, toTour() {} };
+  const off = { frame() {}, event: (e) => e.type === "trick" && showTrick(e.name), toTour() {} };
   if (reduceMotion) return off; // with reduced motion the page stays a calm tour
+  const mixer = $("mixer");
   const touch = matchMedia("(hover: none)").matches;
   let best = { score: 0 };
   try {
@@ -19,26 +20,28 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
   } catch {}
   bestEl.textContent = fmt(best.score);
   const say = (text) => (sayEl.textContent = text);
-  const block = (e) => e.preventDefault();
-  let started = false, placeI = -1, placeD = 0, shown = {};
+  const block = (e) => e.target.closest?.("#mixer, #menu") || e.preventDefault(); // the volume and the menu still slide
+  let started = false, left = 0, placeI = -1, placeD = 0, shown = {};
   const set = (el, key, value) => shown[key] !== value && (el.textContent = shown[key] = value);
 
   const setMode = (mode) => {
     if (mode === s.mode) return;
     const free = mode === "free";
     if (free) {
-      const again = s.tt > 0.97;
+      const again = s.tt > Math.min(0.97, stopT().at(-1) - 0.01); // from the lodge: up again, from the top
+      const fresh = !started || again || s.tt < 0.02 || s.tt < left - 0.02; // higher up than where the last ride ended: a new ride
       if (again) {
         scrollTo({ top: 0, behavior: "instant" });
         ride.jumpTo(0);
       }
-      ride.setMode("free", !started || again || s.tt < 0.02);
-      if (!started || again || s.tt < 0.02) for (const el of document.querySelectorAll("[data-stars]")) el.textContent = 0;
+      ride.setMode("free", fresh);
+      if (fresh) for (const el of document.querySelectorAll("[data-stars]")) el.textContent = 0;
       started = true;
       summary.hidden = true;
       document.activeElement?.blur(); // Space is the jump key now, not "press this button"
       say("Free ride. Left and right arrows steer, Space jumps, Shift grabs, up tucks, down brakes. Escape goes back to the tour.");
     } else {
+      left = s.tt;
       ride.setMode("tour");
       scrollTo({ top: s.tt * maxScroll(), behavior: "instant" });
       inp.up = inp.down = inp.grab = false;
@@ -69,24 +72,25 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
   const role = { ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down", Shift: "grab", e: "grab", E: "grab", x: "grab", X: "grab" };
   addEventListener("keydown", (e) => {
     if (s.mode !== "free" || shortcut(e) || e.target.closest?.("input, textarea")) return;
-    if (e.key === "Escape") return setMode("tour");
+    if (e.key === "Escape") return e.defaultPrevented || !mixer.hidden || setMode("tour"); // it closes an open panel first
     if (e.key === "Enter" && !place.hidden && !e.target.closest?.("a, button")) return stopHere.click();
     if (role[e.key]) inp[role[e.key]] = true;
     else if (e.key === " ") {
+      if (e.target.closest?.("a, button")) return; // Space presses the button that has the focus
       if (!e.repeat) inp.jump = inp.jumpHeld = true;
     } else if (!["PageUp", "PageDown", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
   });
   addEventListener("keyup", (e) => {
     if (role[e.key]) inp[role[e.key]] = false;
-    if (e.key === " " && s.mode === "free") e.preventDefault(), (inp.jumpHeld = false);
+    if (e.key === " " && s.mode === "free" && !e.target.closest?.("a, button")) e.preventDefault(), (inp.jumpHeld = false);
   });
 
   // ---- Touch: a thumb anywhere on the left steers (and tucks or brakes), two round buttons on the right ----
   let stick = null;
   addEventListener("touchstart", (e) => {
     const t = e.changedTouches[0];
-    if (s.mode === "free" && !stick && t.clientX < innerWidth * 0.6 && !e.target.closest?.("button, a")) stick = { id: t.identifier, x: t.clientX, y: t.clientY };
+    if (s.mode === "free" && !stick && t.clientX < innerWidth * 0.6 && !e.target.closest?.("button, a, #mixer, #menu")) stick = { id: t.identifier, x: t.clientX, y: t.clientY };
   }, { passive: true });
   addEventListener("touchmove", (e) => {
     const t = stick && [...e.changedTouches].find((c) => c.identifier === stick.id);
@@ -153,7 +157,7 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
     summary.textContent = text;
     summary.hidden = false;
     document.getElementById("haul").hidden = true; // the summary says it all
-    requestAnimationFrame(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })); // the card grew by a line
+    requestAnimationFrame(() => scrollTo({ top: stopT().at(-1) * maxScroll(), behavior: "instant" })); // the whole card in view, title included
     say(text);
   };
 
@@ -173,6 +177,7 @@ export function makePlay({ ride, inp, maxScroll, stops, stopT, showTrick }) {
         placeD = s.d;
         place.firstElementChild.textContent = `${stops[e.i].querySelector(".eyebrow").textContent.split("·")[0].trim()} · ${stops[e.i].querySelector("h2").textContent.trim()}`;
         place.hidden = false;
+        help.hidden = true; // one line at a time
       } else if (e.type === "finish") finish();
     },
     frame() {

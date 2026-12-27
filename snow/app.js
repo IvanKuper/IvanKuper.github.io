@@ -38,12 +38,18 @@ const openMenu = (open) => {
   menu.hidden = !open;
   menuBtn.setAttribute("aria-expanded", open);
 };
-menuBtn.addEventListener("click", () => openMenu(menu.hidden));
+let byKey = false; // opened with the keyboard
+menuBtn.addEventListener("click", (e) => {
+  byKey = !e.detail;
+  if (e.detail) menuBtn.blur(); // after a mouse click Space is the jump key, not this button
+  openMenu(menu.hidden);
+});
 menu.addEventListener("click", (e) => e.target.closest("a") && openMenu(false));
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || menu.hidden) return;
+  e.preventDefault(); // this Escape is used up: it does not end a Free ride as well
   openMenu(false);
-  menuBtn.focus();
+  if (byKey || !root.classList.contains("free")) menuBtn.focus();
 });
 addEventListener("pointerdown", (e) => menu.hidden || e.target.closest("#menu, #menuBtn") || openMenu(false));
 
@@ -64,6 +70,14 @@ new ResizeObserver(measure).observe(document.body); // also runs once now, after
 // ---- 3D scene ----
 // Everything 3D lives in game.js and the modules it brings in. Without WebGL, or if the 3D library cannot load,
 // the page stays what it already is: the same content as plain cards.
+// "Free ride" pressed while the mountain is still being built: remembered, unless the visitor has moved on since.
+let wish = false;
+const early = (e) => (wish = !!e.target.closest?.("[data-mode=free]"));
+addEventListener("click", early, true);
 import("./game.js")
   .then((game) => game.start({ stops, maxScroll, noWebgl }))
+  .then((play) => {
+    removeEventListener("click", early, true);
+    if (wish && scrollY < 40) play?.setMode?.("free");
+  })
   .catch(noWebgl);
